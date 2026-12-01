@@ -1,0 +1,109 @@
+import { expireAuth, getToken } from '../auth/authStore.ts'
+import type { ErrorResponse, LoginRequest, LoginResponse } from './types.ts'
+
+/** API 호출이 실패하면 항상 이 에러가 난다. detail은 화면에 그대로 보여 줘도 된다. */
+export class ApiError extends Error {
+  /** HTTP 상태 코드. 개발 서버(5173)에도 닿지 못했으면 0 */
+  readonly status: number
+  /** 서버가 보낸 code (예: PROBLEM_NOT_FOUND). api 서버의 응답이 없으면 NETWORK_ERROR, 형식이 다르면 UNKNOWN_ERROR */
+  readonly code: string
+  readonly detail: string
+
+  constructor(status: number, code: string, detail: string) {
+    super(detail)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.detail = detail
+  }
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST'
+  /** JSON으로 바꿔서 보낼 값 */
+  body?: unknown
+  signal?: AbortSignal
+  /** false면 토큰을 붙이지 않고, 401을 받아도 로그인 상태를 건드리지 않는다. (로그인 요청용) */
+  withAuth?: boolean
+}
+
+/**
+ * JSON API를 호출한다.
+ * - 로그인돼 있으면 Authorization: Bearer 헤더를 붙인다.
+ * - 실패하면 problem+json 응답을 읽어 ApiError로 던진다.
+ * - 401이면 로그인 상태를 지운다. 그러면 RequireAuth가 /login?expired=1로 보낸다.
+ */
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, signal, withAuth = true } = options
+
+  const headers: Record<string, string> = { Accept: 'application/json, application/problem+json' }
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+  }
+  const token = withAuth ? getToken() : null
+  if (token !== null) {
+    headers.Authorization = `Bearer ${token}`
+  }
+
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    })
+  } catch (error) {
+    // 화면을 떠나서 취소한 요청이면 그대로 던진다. 부른 쪽에서 무시한다.
+    if (signal?.aborted) {
+      throw error
+    }
+    throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.')
+  }
+
+  if (!response.ok) {
+    const error = await readError(response)
+    if (response.status === 401 && withAuth) {
+      expireAuth()
+    }
+    throw error
+  }
+  return (await response.json()) as T
+}
+
+async function readError(response: Response): Promise<ApiError> {
+  const contentType = response.headers.get('Content-Type') ?? ''
+  if (contentType.includes('json')) {
+    try {
+      const body = (await response.json()) as Partial<ErrorResponse>
+      if (body.code && body.detail) {
+        return new ApiError(response.status, body.code, body.detail)
+      }
+    } catch {
+      // 본문이 JSON이 아니면 아래 기본 메시지를 쓴다.
+    }
+  }
+  // problem+json이 아닌 응답. api 서버가 꺼져 있으면 Vite 개발 서버의 프록시가 본문 없는 502를 돌려준다.
+  if (response.status === 502) {
+    return new ApiError(502, 'NETWORK_ERROR', 'api 서버에 연결할 수 없어요. api 서버가 켜져 있는지 확인해 주세요.')
+  }
+  return new ApiError(
+    response.status,
+    'UNKNOWN_ERROR',
+    `서버 응답을 처리하지 못했어요. 잠시 후 다시 시도해 주세요. (HTTP ${response.status})`,
+  )
+}
+
+/** catch로 받은 값을 화면에 보여 줄 수 있는 ApiError로 바꾼다. */
+export function toApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) {
+    return error
+  }
+  return new ApiError(0, 'UNKNOWN_ERROR', '알 수 없는 오류가 났어요. 잠시 후 다시 시도해 주세요.')
+}
+
+/** 닉네임으로 로그인한다. 처음 보는 닉네임이면 서버가 사용자를 새로 만든다. */
+export function login(nickname: string): Promise<LoginResponse> {
+  const body: LoginRequest = { nickname }
+  return apiFetch<LoginResponse>('/api/auth/login', { method: 'POST', body, withAuth: false })
+}

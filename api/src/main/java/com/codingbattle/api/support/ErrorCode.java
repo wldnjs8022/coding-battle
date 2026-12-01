@@ -1,0 +1,81 @@
+package com.codingbattle.api.support;
+
+import java.net.URI;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+
+/**
+ * 에러 응답의 종류. 이름이 그대로 응답 본문의 "code"가 되고, detail은 화면에 그대로 보여 줘도 되는 문장이다.
+ *
+ * <p>여기서 {@link ProblemDetail}은 Spring이 제공하는 RFC 9457 에러 본문 클래스다. 코딩 문제를 뜻하는
+ * {@code problem.Problem}, {@code problem.ProblemDetailResponse}와는 관계없다.
+ */
+public enum ErrorCode {
+
+    INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 형식이 올바르지 않아요."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요해요."),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 주소를 찾을 수 없어요."),
+    PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "문제를 찾을 수 없어요."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식이에요."),
+    NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "응답은 JSON으로만 보낼 수 있어요."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문은 JSON으로 보내 주세요."),
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.");
+
+    private static final URI ABOUT_BLANK = URI.create("about:blank");
+
+    private final HttpStatus status;
+    private final String detail;
+
+    ErrorCode(HttpStatus status, String detail) {
+        this.status = status;
+        this.detail = detail;
+    }
+
+    public HttpStatus getStatus() {
+        return status;
+    }
+
+    public String getDetail() {
+        return detail;
+    }
+
+    /**
+     * RFC 9457 형식의 응답 본문. type, title, status, detail에 "code"를 더한다.
+     * instance(요청 경로)는 응답을 쓸 때 채운다. 컨트롤러 쪽은 Spring MVC가 알아서 채운다.
+     */
+    public ProblemDetail toProblemDetail() {
+        return toProblemDetail(detail);
+    }
+
+    /** 기본 문장 대신 상황에 맞는 detail을 쓸 때. */
+    public ProblemDetail toProblemDetail(String detail) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(status, detail);
+        // Spring 7은 type을 비워 두면 JSON에서 아예 뺀다. 모든 에러 응답이 같은 필드를 갖도록
+        // RFC 9457의 기본값인 about:blank를 직접 적는다. 이때 title은 상태 코드의 이름(예: "Not Found")이다.
+        body.setType(ABOUT_BLANK);
+        body.setProperty("code", name());
+        return body;
+    }
+
+    /**
+     * 우리 코드가 아니라 Spring MVC나 서블릿 컨테이너가 상태 코드만 정한 에러(405, 406, 방화벽의 400 등)의 본문.
+     * 그 상태에 맞는 ErrorCode의 detail과 code를 쓰고, 상태 코드는 받은 그대로 둔다.
+     */
+    public static ProblemDetail problemDetailFor(HttpStatusCode status) {
+        ErrorCode errorCode = switch (status.value()) {
+            case 400 -> INVALID_REQUEST;
+            case 401 -> UNAUTHORIZED;
+            case 404 -> NOT_FOUND;
+            case 405 -> METHOD_NOT_ALLOWED;
+            case 406 -> NOT_ACCEPTABLE;
+            case 415 -> UNSUPPORTED_MEDIA_TYPE;
+            // 따로 정하지 않은 상태(예: 409)는 같은 종류(4xx, 5xx)의 일반적인 문장을 빌려 쓴다.
+            default -> status.is5xxServerError() ? INTERNAL_ERROR : INVALID_REQUEST;
+        };
+        ProblemDetail body = errorCode.toProblemDetail();
+        // 빌려 쓴 ErrorCode의 상태가 달라도(예: 409인데 INVALID_REQUEST는 400) 응답의 상태 코드는 바꾸지 않는다.
+        body.setStatus(status.value());
+        return body;
+    }
+}

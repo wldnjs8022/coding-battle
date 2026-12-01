@@ -1,0 +1,14 @@
+plugins {
+    id 'java-library'
+}
+
+// api와 judge-worker가 함께 쓰는 코드. Spring에도, 다른 라이브러리에도 의존하지 않는다.
+
+// problems/ 폴더의 형식을 검사한다: ./gradlew :common:checkProblems
+tasks.register('checkProblems', JavaExec) {
+    group = 'verification'
+    description = 'Validates every problem under problems/'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.codingbattle.common.problem.ProblemCheck'
+    args rootProject.file('problems').absolutePath
+}
