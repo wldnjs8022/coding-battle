@@ -17,9 +17,12 @@ public enum ErrorCode {
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요해요."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 주소를 찾을 수 없어요."),
     PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "문제를 찾을 수 없어요."),
+    SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "제출을 찾을 수 없어요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "응답은 JSON으로만 보낼 수 있어요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문은 JSON으로 보내 주세요."),
+    // 코드를 아주 많이 붙여 넣은 제출이 사실상 유일한 경우라서 제출 한도를 함께 알려 준다.
+    REQUEST_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "요청이 너무 커요. 코드는 64KB까지 제출할 수 있어요."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버에 문제가 생겼어요. 잠시 후 다시 시도해 주세요.");
 
     private static final URI ABOUT_BLANK = URI.create("about:blank");
@@ -69,6 +72,7 @@ public enum ErrorCode {
             case 404 -> NOT_FOUND;
             case 405 -> METHOD_NOT_ALLOWED;
             case 406 -> NOT_ACCEPTABLE;
+            case 413 -> REQUEST_TOO_LARGE;
             case 415 -> UNSUPPORTED_MEDIA_TYPE;
             // 따로 정하지 않은 상태(예: 409)는 같은 종류(4xx, 5xx)의 일반적인 문장을 빌려 쓴다.
             default -> status.is5xxServerError() ? INTERNAL_ERROR : INVALID_REQUEST;

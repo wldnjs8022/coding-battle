@@ -1,5 +1,12 @@
 import { expireAuth, getToken } from '../auth/authStore.ts'
-import type { ErrorResponse, LoginRequest, LoginResponse } from './types.ts'
+import type {
+  CreateSubmissionRequest,
+  CreateSubmissionResponse,
+  ErrorResponse,
+  LoginRequest,
+  LoginResponse,
+  Submission,
+} from './types.ts'
 
 /** API 호출이 실패하면 항상 이 에러가 난다. detail은 화면에 그대로 보여 줘도 된다. */
 export class ApiError extends Error {
@@ -106,4 +113,14 @@ export function toApiError(error: unknown): ApiError {
 export function login(nickname: string): Promise<LoginResponse> {
   const body: LoginRequest = { nickname }
   return apiFetch<LoginResponse>('/api/auth/login', { method: 'POST', body, withAuth: false })
+}
+
+/** 코드를 제출한다. 서버는 저장만 하고 바로 답한다. 채점 결과는 getSubmission으로 물어본다. */
+export function createSubmission(request: CreateSubmissionRequest): Promise<CreateSubmissionResponse> {
+  return apiFetch<CreateSubmissionResponse>('/api/submissions', { method: 'POST', body: request })
+}
+
+/** 내 제출 하나를 코드, 채점 결과와 함께 가져온다. */
+export function getSubmission(id: number, signal?: AbortSignal): Promise<Submission> {
+  return apiFetch<Submission>(`/api/submissions/${id}`, { signal })
 }

@@ -50,6 +50,22 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void bodyOverOneMebibyteIsContentTooLarge() throws Exception {
+        String hugeCode = "a".repeat(1024 * 1024);
+        String body = "{\"problemSlug\":\"pair-sum\",\"code\":\"" + hugeCode + "\"}";
+
+        mockMvc.perform(post("/api/submissions")
+                        .header(HttpHeaders.AUTHORIZATION, bearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().is(413))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(413))
+                .andExpect(jsonPath("$.code").value("REQUEST_TOO_LARGE"))
+                .andExpect(jsonPath("$.detail").value("요청이 너무 커요. 코드는 64KB까지 제출할 수 있어요."));
+    }
+
+    @Test
     void nonJsonBodyIsUnsupportedMediaType() throws Exception {
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.TEXT_PLAIN).content("nickname=jiwon"))
                 .andExpect(status().isUnsupportedMediaType())

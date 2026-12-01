@@ -15,4 +15,9 @@ export default defineConfig({
       '/ws': { target: 'ws://localhost:8080', ws: true, changeOrigin: false },
     },
   },
+  build: {
+    // Monaco 편집기 청크(CodeEditor-*.js)는 4MB쯤 된다. 문제 화면에 들어갈 때만 따로 받는 청크라서
+    // 경고 기준(기본 500kB)을 그 위로 올렸다. 앱 코드 청크(index-*.js)는 500kB 아래다.
+    chunkSizeWarningLimit: 4500,
+  },
 })

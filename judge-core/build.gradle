@@ -1,0 +1,33 @@
+plugins {
+    id 'java-library'
+}
+
+// 제출 코드를 Docker 컨테이너에서 컴파일·실행하고 판정하는 채점 엔진. Spring에 의존하지 않는다.
+// 1단계에서는 api가 직접 부르고, 2단계부터는 judge-worker가 큐에서 꺼내 부른다.
+dependencies {
+    api project(':common')
+    implementation 'org.slf4j:slf4j-api'
+
+    testRuntimeOnly 'ch.qos.logback:logback-classic'
+}
+
+def judgeImage = 'coding-battle/judge-java:1'
+
+// 채점용 Docker 이미지를 만든다: ./gradlew :judge-core:buildJudgeImage
+// 바뀐 것이 없으면 Docker가 캐시를 써서 1초 안에 끝난다. --provenance=false는 빌드할 때마다 시각이 찍힌 증명 정보가
+// 붙어 이미지 ID가 바뀌고 이름 없는 옛 이미지가 쌓이는 것을 막는다.
+tasks.register('buildJudgeImage', Exec) {
+    group = 'build'
+    description = 'Builds the Docker image that compiles and runs submissions'
+    workingDir = rootProject.file('judge-images/java')
+    commandLine 'docker', 'build', '--quiet', '--provenance=false', '--tag', judgeImage, '.'
+}
+
+// 테스트는 진짜 Docker로 채점한다. runner나 Dockerfile, 문제 파일만 바뀌어도 테스트가 다시 돌도록 입력으로 알려 준다.
+tasks.named('test') {
+    dependsOn 'buildJudgeImage'
+    systemProperty 'judge.image', judgeImage
+    systemProperty 'problems.dir', rootProject.file('problems').absolutePath
+    inputs.dir(rootProject.file('judge-images/java')).withPropertyName('judgeImageSources').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('problems')).withPropertyName('problems').withPathSensitivity(PathSensitivity.RELATIVE)
+}

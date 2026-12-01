@@ -9,11 +9,21 @@ public class ApiException extends RuntimeException {
     private final ErrorCode errorCode;
 
     public ApiException(ErrorCode errorCode) {
-        super(errorCode.getDetail());
+        this(errorCode, errorCode.getDetail());
+    }
+
+    /** ErrorCode의 기본 문장 대신 상황에 맞는 detail을 보낼 때. detail은 화면에 그대로 보여 줘도 되는 문장이어야 한다. */
+    public ApiException(ErrorCode errorCode, String detail) {
+        super(detail);
         this.errorCode = errorCode;
     }
 
     public ErrorCode getErrorCode() {
         return errorCode;
+    }
+
+    /** 응답 본문의 detail. */
+    public String getDetail() {
+        return getMessage();
     }
 }

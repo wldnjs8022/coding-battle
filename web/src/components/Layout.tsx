@@ -1,4 +1,4 @@
-import { Link, Outlet } from 'react-router'
+import { Link, Outlet, useMatch } from 'react-router'
 import type { User } from '../api/types.ts'
 import { useApi } from '../api/useApi.ts'
 import { clearAuth, useAuthState } from '../auth/authStore.ts'
@@ -8,17 +8,20 @@ export function Layout() {
   const authState = useAuthState()
   // 저장된 토큰의 사용자가 서버에 아직 있는지 확인한다. (DB를 지우면 없을 수 있다. 그러면 401)
   const me = useApi<User>('/api/me')
+  // 문제 화면은 본문과 편집기를 나란히 놓으므로 헤더와 본문을 더 넓게 쓴다.
+  const wide = useMatch('/problems/:slug') !== null
 
   if (authState.status !== 'loggedIn') {
     return null // RequireAuth 안에서만 쓰므로 실제로는 오지 않는다.
   }
   // 응답이 오기 전에는 로그인할 때 저장한 닉네임을 보여 준다.
   const nickname = me.status === 'success' ? me.data.nickname : authState.auth.user.nickname
+  const widthClass = wide ? ' is-wide' : ''
 
   return (
     <>
       <header className="site-header">
-        <div className="site-header-inner">
+        <div className={`site-header-inner${widthClass}`}>
           <Link to="/problems" className="brand">
             코테 대결
           </Link>
@@ -31,7 +34,7 @@ export function Layout() {
           </div>
         </div>
       </header>
-      <main className="container">
+      <main className={`container${widthClass}`}>
         <Outlet />
       </main>
     </>
