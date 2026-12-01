@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation project(':common')
+    implementation project(':judge-core')
 
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
@@ -26,8 +27,14 @@ tasks.named('bootRun') {
     workingDir = rootProject.projectDir
 }
 
-// UtcStorageTest는 JVM 시간대가 UTC가 아닐 때만 "UTC로 저장한다"를 제대로 검사할 수 있다.
-// UTC로 도는 컴퓨터(예: CI)에서도 같은 조건이 되도록 테스트의 시간대를 한국으로 고정한다.
 tasks.named('test') {
+    // UtcStorageTest는 JVM 시간대가 UTC가 아닐 때만 "UTC로 저장한다"를 제대로 검사할 수 있다.
+    // UTC로 도는 컴퓨터(예: CI)에서도 같은 조건이 되도록 테스트의 시간대를 한국으로 고정한다.
     systemProperty 'user.timezone', 'Asia/Seoul'
+
+    // RealJudgeEndToEndTest는 진짜 채점 이미지로 problems/의 문제를 채점한다. 테스트 전에 이미지를 만들어 두고,
+    // 이미지 소스나 문제 파일만 바뀌어도 테스트를 다시 돌리도록 입력으로 알려 준다(Gradle은 입력이 그대로면 테스트를 건너뛴다).
+    dependsOn ':judge-core:buildJudgeImage'
+    inputs.dir(rootProject.file('judge-images/java')).withPropertyName('judgeImageSources').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('problems')).withPropertyName('problems').withPathSensitivity(PathSensitivity.RELATIVE)
 }

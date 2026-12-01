@@ -20,7 +20,7 @@ spring:
     factory:
       constraints:
         read:
-          # 요청 본문 JSON이 1MiB보다 크면 끝까지 읽지 않고 400으로 거절한다. 기본값은 크기 제한이 없다.
+          # 요청 본문 JSON이 1MiB보다 크면 끝까지 읽지 않고 413(REQUEST_TOO_LARGE)으로 거절한다. 기본값은 크기 제한이 없다.
           max-document-length: 1048576
   jpa:
     open-in-view: false
@@ -43,3 +43,12 @@ app:
   problems:
     # bootRun은 프로젝트 루트에서 실행된다. api/에서 실행하면 ../problems도 찾아본다.
     dir: problems
+  judge:
+    # docker 실행 파일. IntelliJ처럼 PATH가 다른 곳에서 띄워 못 찾으면 절대 경로(예: /usr/local/bin/docker)로 바꾼다.
+    docker-command: docker
+    # 제출을 컴파일하고 실행하는 Docker 이미지. ./gradlew :judge-core:buildJudgeImage 가 만든다.
+    image: coding-battle/judge-java:1
+    # 동시에 채점하는 제출 수(채점 스레드 수). 제출 하나가 컨테이너 하나를 띄우므로 노트북이 버거우면 줄인다.
+    concurrency: 2
+    # 채점 스레드가 모두 바쁠 때 기다릴 수 있는 제출 수. 이보다 많이 밀리면 새 제출은 바로 SYSTEM_ERROR로 끝난다.
+    queue-capacity: 20

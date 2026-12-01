@@ -1,5 +1,9 @@
 package com.codingbattle.api.support;
 
+import java.lang.reflect.RecordComponent;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -17,6 +21,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.exc.StreamConstraintsException;
 
 /**
  * 컨트롤러에서 나온 예외를 모두 RFC 9457 problem+json 응답으로 바꾼다.
@@ -40,7 +45,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             // 필터에서 보내는 401(ProblemDetailAuthenticationEntryPoint)과 같은 값이다.
             headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         }
-        return handleExceptionInternal(ex, errorCode.toProblemDetail(), headers, errorCode.getStatus(), request);
+        return handleExceptionInternal(
+                ex, errorCode.toProblemDetail(ex.getDetail()), headers, errorCode.getStatus(), request);
     }
 
     @ExceptionHandler(Exception.class)
@@ -50,23 +56,59 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, errorCode.toProblemDetail(), new HttpHeaders(), errorCode.getStatus(), request);
     }
 
-    /** {@code @Valid}로 검사한 요청 본문이 규칙에 맞지 않을 때. 첫 번째 필드의 검증 메시지를 detail로 쓴다. */
+    /**
+     * {@code @Valid}로 검사한 요청 본문이 규칙에 맞지 않을 때. 틀린 필드가 여럿이면 요청 레코드에 적힌 순서로 첫 필드의
+     * 검증 메시지를 detail로 쓴다.
+     *
+     * <p>검증기(Hibernate Validator)는 틀린 곳을 순서 없는 집합으로 돌려준다. 그대로 맨 앞의 것을 고르면 같은 요청에도
+     * 문장이 그때그때 달라진다(예: 빈 본문 {}에 "문제를 골라 주세요."와 "코드를 입력해 주세요."가 번갈아 나간다).
+     * 한 필드가 규칙 둘을 어기면 규칙 이름순으로 고른다.
+     */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        List<String> fieldOrder = fieldOrderOf(ex.getTarget());
         String detail = ex.getBindingResult().getFieldErrors().stream()
+                .filter(error -> error.getDefaultMessage() != null)
+                .min(Comparator.comparingInt((FieldError error) -> fieldOrder.indexOf(error.getField()))
+                        .thenComparing(error -> Objects.toString(error.getCode(), "")))
                 .map(FieldError::getDefaultMessage)
-                .filter(Objects::nonNull)
-                .findFirst()
                 .orElse(ErrorCode.INVALID_REQUEST.getDetail());
         return handleExceptionInternal(ex, ErrorCode.INVALID_REQUEST.toProblemDetail(detail), headers, status, request);
     }
 
-    /** 본문이 없거나 JSON 문법이 틀렸을 때. */
+    /** 요청 본문이 레코드면 필드 이름을 적힌 순서대로 돌려준다. 레코드가 아니면 빈 목록이라 순서를 따지지 않는다. */
+    private static List<String> fieldOrderOf(@Nullable Object target) {
+        if (target == null || !target.getClass().isRecord()) {
+            return List.of();
+        }
+        return Arrays.stream(target.getClass().getRecordComponents()).map(RecordComponent::getName).toList();
+    }
+
+    /**
+     * 본문이 없거나 JSON 문법이 틀렸을 때.
+     *
+     * <p>본문이 Jackson의 읽기 한도를 넘어 읽다가 멈춘 경우(대개 1MiB를 넘는 본문, application.yml의
+     * max-document-length)는 413으로 따로 알린다. 그대로 두면 "요청 형식이 올바르지 않아요."가 나가서, 코드를 아주 많이
+     * 붙여 넣은 사람은 무엇이 잘못인지 알 수 없다. 중첩이 너무 깊은 JSON처럼 다른 한도를 넘은 경우도 같은 응답이 나간다.
+     */
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
             HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (hasCause(ex, StreamConstraintsException.class)) {
+            ErrorCode errorCode = ErrorCode.REQUEST_TOO_LARGE;
+            return handleExceptionInternal(ex, errorCode.toProblemDetail(), headers, errorCode.getStatus(), request);
+        }
         return handleExceptionInternal(ex, ErrorCode.INVALID_REQUEST.toProblemDetail(), headers, status, request);
+    }
+
+    private static boolean hasCause(Throwable ex, Class<? extends Throwable> type) {
+        for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
+            if (type.isInstance(cause)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 매핑된 컨트롤러가 없는 주소. */

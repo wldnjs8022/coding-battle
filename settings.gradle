@@ -6,5 +6,6 @@ plugins {
 rootProject.name = 'coding-battle'
 
 include 'common'
+include 'judge-core'
 include 'api'
 include 'judge-worker'

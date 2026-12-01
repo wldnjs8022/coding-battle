@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
 }
 
-// api와 judge-worker가 함께 쓰는 코드. Spring에도, 다른 라이브러리에도 의존하지 않는다.
+// api, judge-core(채점 엔진), judge-worker가 함께 쓰는 코드. Spring에도, 다른 라이브러리에도 의존하지 않는다.
 
 // problems/ 폴더의 형식을 검사한다: ./gradlew :common:checkProblems
 tasks.register('checkProblems', JavaExec) {
