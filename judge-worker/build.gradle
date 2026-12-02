@@ -2,9 +2,21 @@ plugins {
     id 'org.springframework.boot'
 }
 
+// 채점 워커. judge.request 큐에서 채점 요청을 받아 judge-core로 채점하고, 결과를 judge.result 큐로 보낸다.
+// DB에는 접근하지 않는다. 테스트케이스는 api와 같은 problems/ 폴더에서 읽는다.
 dependencies {
     implementation project(':common')
-    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation project(':judge-core')
+    implementation 'org.springframework.boot:spring-boot-starter-amqp'
+    // 메시지 본문을 JSON으로 읽고 쓴다(Jackson 3). Spring Boot가 만들어 주는 JsonMapper를 메시지 변환기에 넘긴다.
+    implementation 'org.springframework.boot:spring-boot-starter-jackson'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-rabbitmq'
+}
+
+// ./gradlew :judge-worker:bootRun 을 프로젝트 루트에서 실행한 것처럼 problems/ 폴더를 찾게 한다.
+tasks.named('bootRun') {
+    workingDir = rootProject.projectDir
 }

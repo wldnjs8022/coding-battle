@@ -2,6 +2,7 @@ package com.codingbattle.judge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.codingbattle.common.judge.Verdict;
 import com.codingbattle.common.problem.ProblemDefinition;
 import com.codingbattle.common.problem.TestCase;
 import java.io.ByteArrayInputStream;
@@ -44,7 +45,7 @@ class JudgeSessionTest {
     @ValueSource(ints = {0, 130, 143})
     void dockerStoppedFromOutsideDuringATestIsSystemErrorNotTheSubmissionsFault(int dockerExitCode)
             throws IOException {
-        // api를 Ctrl+C로 끄면(bootRun, java -jar, IntelliJ의 Stop) 그 신호가 채점 중인 docker start -a 프로세스에도 간다.
+        // 워커를 Ctrl+C로 끄면(bootRun, java -jar, IntelliJ의 Stop) 그 신호가 채점 중인 docker start -a 프로세스에도 간다.
         // docker CLI는 신호를 컨테이너로 넘기고 종료 코드 0으로 끝난다(CLI에 따라 컨테이너의 130, 143을 돌려준다).
         // runner는 테스트를 돌리던 중에 끊긴다. 제출 코드의 잘못이 아니므로 RE가 아니라 SYSTEM_ERROR다.
         FakeDockerProcess docker = new FakeDockerProcess(runnerStartedTheFirstTest(), dockerExitCode);
@@ -55,12 +56,43 @@ class JudgeSessionTest {
         assertThat(result.message()).isEqualTo("채점이 중단됐어요.");
         assertThat(result.failedCase()).isNull();
         assertThat(result.maxTimeMs()).isNull();
+        // 판정이 아니라 "끊겼다"는 표시다. 워커는 이 결과를 보내지 않고 요청을 큐에 돌려놓아 다시 채점한다.
+        assertThat(result.interrupted()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {130, 143})
+    void signalBeforeTheRunnerSaysHelloIsInterruptedNotAStartFailure(int dockerExitCode) throws IOException {
+        // 끄는 신호가 runner의 인사보다 먼저 docker start에 닿았다. docker start는 신호를 컨테이너로 넘길 준비를 마치기
+        // 전이라 신호에 그대로 끝나고(130은 SIGINT, 143은 SIGTERM), stdout으로는 아무것도 오지 않는다. 컨테이너를 시작하지
+        // 못한 것이 아니라 채점이 끊긴 것이므로, 워커가 결과를 보내지 않고 요청을 돌려놓도록 interrupted여야 한다.
+        FakeDockerProcess docker = new FakeDockerProcess(new byte[0], dockerExitCode);
+
+        JudgeResult result = judge(docker);
+
+        assertThat(result.verdict()).as(result.toString()).isEqualTo(Verdict.SYSTEM_ERROR);
+        assertThat(result.message()).isEqualTo("채점이 중단됐어요.");
+        assertThat(result.interrupted()).isTrue();
+    }
+
+    @Test
+    void exitZeroBeforeTheRunnerSaysHelloIsAStartFailureNotInterrupted() throws IOException {
+        // 인사 없이 0으로 끝났다면 진입점이 runner가 아닌 잘못된 이미지일 수도 있다. 끊긴 채점으로 보면 워커가 요청을
+        // 실패로 세지 않고(nack) 돌려놓아 같은 요청을 끝없이 다시 채점하므로, 시작 실패로 끝내야 한다.
+        FakeDockerProcess docker = new FakeDockerProcess(new byte[0], 0);
+
+        JudgeResult result = judge(docker);
+
+        assertThat(result.verdict()).as(result.toString()).isEqualTo(Verdict.SYSTEM_ERROR);
+        // 원인을 찾는 docker version, docker image inspect도 true가 대신해 성공하므로, 원인을 모르는 시작 실패 문구가 나온다.
+        assertThat(result.message()).startsWith("채점 컨테이너를 시작하지 못했어요(docker 종료 코드 0)");
+        assertThat(result.interrupted()).isFalse();
     }
 
     @Test
     void containerKilledDuringATestIsStillMemoryLimitExceeded() throws IOException {
-        // SIGKILL(137)은 다르다. 호스트도 제출 코드(nobody)도 runner(root)에 보내지 않으니, 커널이 메모리 부족으로
-        // runner를 죽인 것이다. 제출 코드가 메모리를 다 쓴 탓이라 MLE다.
+        // SIGKILL(137)은 다르다. 채점기도 제출 코드(nobody)도 runner(root)에 보내지 않으니, 커널이 메모리 부족으로
+        // runner를 죽인 것으로 본다(사람이 docker rm -f로 지운 경우는 가려내지 못한다). 제출 코드가 메모리를 다 쓴 탓이라 MLE다.
         FakeDockerProcess docker = new FakeDockerProcess(runnerStartedTheFirstTest(), 137);
 
         JudgeResult result = judge(docker);
@@ -68,11 +100,12 @@ class JudgeSessionTest {
         assertThat(result.verdict()).as(result.toString()).isEqualTo(Verdict.MLE);
         assertThat(result.failedCase()).isEqualTo("01");
         assertThat(result.message()).isEqualTo("메모리를 너무 많이 써서 강제로 종료됐어요.");
+        assertThat(result.interrupted()).isFalse();
     }
 
     private JudgeResult judge(FakeDockerProcess docker) throws IOException {
         ProblemDefinition problem = problem();
-        // 정리할 때 부르는 docker rm 대신 아무것도 하지 않는 true 명령을 쓴다.
+        // 정리할 때 부르는 docker rm(시작에 실패하면 원인을 찾는 docker 명령도) 대신 아무것도 하지 않고 0으로 끝나는 true를 쓴다.
         DockerCli noDocker = new DockerCli("true");
         try (JudgeSession session = new JudgeSession("judge-test", docker, noDocker, IMAGE,
                 new JudgeRequest(problem, "public class Main {}"), SandboxLimits.of(problem))) {
@@ -111,7 +144,7 @@ class JudgeSessionTest {
 
     /**
      * stdout으로 정해 둔 바이트를 내보내고 곧바로 끝나는 docker 프로세스. 종료 코드는 exitCode이고,
-     * stdin으로 받은 바이트를 모아 둔다.
+     * stdin으로 받은 바이트를 모아 둔다. 바이트가 비어 있으면 runner가 인사하기도 전에 끝난 것이다.
      */
     private static final class FakeDockerProcess extends Process {
 

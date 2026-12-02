@@ -1,5 +1,6 @@
 package com.codingbattle.judge;
 
+import com.codingbattle.common.judge.Verdict;
 import com.codingbattle.common.problem.ProblemDefinition;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,7 +18,8 @@ import org.slf4j.LoggerFactory;
  *   <li>{@code docker start -a -i}로 시작한다. runner가 인사하면 버전을 확인하고, stdin으로 소스 코드와 테스트 입력을
  *       보낸다. 기대 출력은 보내지 않는다.</li>
  *   <li>runner가 컴파일하고 테스트를 하나씩 돌려 stdout으로 결과를 보내면, 여기서 기대 출력과 비교해 판정한다.</li>
- *   <li>처음 실패한 테스트에서 판정을 끝내고 컨테이너를 없앤다. 무슨 일이 있어도 컨테이너를 남기지 않는다.</li>
+ *   <li>처음 실패한 테스트에서 판정을 끝내고 컨테이너를 없앤다. 채점이 어떻게 끝나든 돌아가기 전에 컨테이너를 지운다
+ *       (신호에 끊긴 docker create만은 지우지 못한 채 남을 수 있다. judge() 안의 주석 참고).</li>
  * </ol>
  *
  * <p>{@code docker run} 한 번 대신 create와 start로 나눈 이유: docker run은 만들기와 시작하기를 한 번에 해서, 도중에
@@ -55,7 +57,14 @@ public class DockerJudge implements Judge {
         String containerName = newContainerName();
         DockerCli.Result created = dockerCli.run(createArguments(containerName, limits));
         if (!created.succeeded()) {
-            dockerCli.forceRemove(containerName); // 시간 초과로 결과를 못 봤다면 만들어졌을 수도 있다
+            dockerCli.forceRemove(containerName); // 시간 초과나 신호로 결과를 못 봤다면 만들어졌을 수도 있다
+            if (JudgeSession.STOPPED_BY_SIGNAL.contains(created.exitCode())) {
+                // 서버를 끄는 신호가 docker create에도 갔다(JudgeSession.STOPPED_BY_SIGNAL). Docker나 이미지의 문제가 아니니
+                // 원인을 찾지 않고, 다시 채점하면 되는 결과로 돌려준다. 끊긴 create는 데몬이 위의 rm 뒤에 마저 끝낼 수도 있어서,
+                // 드물게 시작하지 않은 컨테이너(Created)가 남을 수 있다.
+                log.warn("docker create for {} was stopped by a signal (exit code {})", containerName, created.exitCode());
+                return JudgeSession.interruptedResult();
+            }
             return cannotCreate(created);
         }
 
@@ -76,7 +85,7 @@ public class DockerJudge implements Judge {
         }
     }
 
-    /** Docker에 접속할 수 있고 채점 이미지가 있으면 true. api가 시작할 때 경고를 띄우는 데 쓴다. */
+    /** Docker에 접속할 수 있고 채점 이미지가 있으면 true. 워커가 시작할 때 경고를 띄우는 데 쓴다(JudgeImageCheck). */
     public boolean isImageAvailable() {
         return dockerCli.imageExists(settings.image());
     }

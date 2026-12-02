@@ -1,5 +1,6 @@
 package com.codingbattle.judge;
 
+import com.codingbattle.common.judge.Verdict;
 import com.codingbattle.common.problem.TestCase;
 import com.codingbattle.judge.RunnerProtocol.Compiled;
 import com.codingbattle.judge.RunnerProtocol.ProtocolException;
@@ -45,13 +46,18 @@ final class JudgeSession implements AutoCloseable {
     /** SIGKILL(9)로 죽은 프로세스의 종료 코드(128 + 9). 컨테이너가 메모리 부족으로 죽으면 이 값이 나온다. */
     private static final int KILLED = 137;
     /**
-     * 바깥에서 docker CLI를 멈췄을 때의 종료 코드. api를 끄는 신호는 채점 중인 docker start -a에도 간다.
-     * ./gradlew :api:bootRun을 Ctrl+C로 끄면 Gradle이 api의 자식 프로세스에 SIGTERM을 보내고, 터미널에서 java -jar를
-     * Ctrl+C로 끄면 프로세스 그룹 전체가 SIGINT를 받고, IntelliJ의 Stop은 프로세스 트리 전체에 SIGINT를 보낸다.
-     * 지금의 docker CLI는 받은 신호를 컨테이너로 넘기고 0으로 끝난다. CLI에 따라 컨테이너의 종료 코드 130(SIGINT),
-     * 143(SIGTERM)을 돌려주기도 한다.
+     * 바깥에서 보낸 신호로 끝난 docker 명령의 종료 코드. 130은 SIGINT, 143은 SIGTERM이다(128 + 신호 번호).
+     *
+     * <p>채점기를 부른 서버(1단계의 api, 2단계부터는 워커)를 끄는 신호는 채점 중인 docker 명령에도 간다. 터미널에서 java -jar를
+     * Ctrl+C로 끄면 프로세스 그룹 전체가 SIGINT를 받고, IntelliJ의 Stop은 프로세스 트리 전체에 SIGINT를 보내고,
+     * ./gradlew bootRun을 Ctrl+C로 끄면 Gradle이 서버의 자손 프로세스 모두에 SIGTERM을 보낸다. docker create, 그리고 신호를
+     * 컨테이너로 넘길 준비를 마치기 전의 docker start는 그 신호에 그대로 끝나 이 종료 코드를 낸다. 준비를 마친 docker start -a는
+     * 받은 신호를 컨테이너로 넘기고 0으로 끝나는데, CLI에 따라 컨테이너의 종료 코드 130, 143을 돌려주기도 한다.
+     *
+     * <p>runner는 스스로 끝날 때 0이나 1만 쓰고, 제출 코드(nobody)는 runner(root)에 신호를 보낼 수 없다. 그래서 130, 143이면
+     * runner의 인사('H') 전이든 뒤든 바깥에서 채점을 멈춘 것이다. DockerJudge도 docker create의 종료 코드를 이것으로 본다.
      */
-    private static final Set<Integer> STOPPED_FROM_OUTSIDE = Set.of(0, 130, 143);
+    static final Set<Integer> STOPPED_BY_SIGNAL = Set.of(130, 143);
 
     /** stdout 스레드가 어디까지 왔는지. 컨테이너가 갑자기 끝났을 때 어떤 판정을 낼지 정하는 데 쓴다. */
     private enum Stage { STARTING, COMPILING, RUNNING_TEST, BETWEEN_TESTS }
@@ -116,7 +122,7 @@ final class JudgeSession implements AutoCloseable {
             // 부른 쪽이 기다리기를 그만뒀다. close()가 컨테이너를 없애고, stdout 스레드는 조용히 끝난다.
             interrupted = true;
             abandoned = true;
-            return systemError(JudgeMessages.INTERRUPTED);
+            return interruptedResult();
         } catch (ExecutionException e) {
             log.error("judging in {} failed", containerName, e.getCause());
             return systemError("채점기 내부 오류: " + e.getCause());
@@ -128,7 +134,7 @@ final class JudgeSession implements AutoCloseable {
             return verdict.get(SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             interrupted = true;
-            return systemError(JudgeMessages.INTERRUPTED);
+            return interruptedResult();
         } catch (TimeoutException | ExecutionException e) {
             return systemError(JudgeMessages.JUDGE_STUCK);
         }
@@ -246,7 +252,7 @@ final class JudgeSession implements AutoCloseable {
     /** 'D'를 받기 전에 컨테이너의 출력이 끊겼다. 언제 끊겼는지와 docker의 종료 코드로 판정한다. */
     private JudgeResult containerEndedEarly() {
         if (abandoned) {
-            return systemError(JudgeMessages.INTERRUPTED); // 아무도 이 결과를 보지 않는다
+            return interruptedResult(); // 아무도 이 결과를 보지 않는다
         }
         Integer exitCode = dockerExitCode();
         if (stage == Stage.RUNNING_TEST) {
@@ -260,20 +266,29 @@ final class JudgeSession implements AutoCloseable {
                 default -> systemError(JudgeMessages.JUDGE_STUCK);
             };
         }
+        if (exitCode != null && STOPPED_BY_SIGNAL.contains(exitCode)) {
+            // 서버를 끄는 신호(Ctrl+C, IntelliJ의 Stop, bootRun을 끄는 Gradle)가 docker CLI에도 가서 채점이 끊겼다. runner가
+            // 인사하기 전이어도 마찬가지다. 그때는 docker start가 신호에 그대로 끝난다. 제출 코드의 잘못도 채점기의 고장도
+            // 아니므로 RE나 시작 실패로 남기지 않고, 다시 채점하면 되는 결과라고 표시한다(interrupted).
+            return stoppedFromOutside(exitCode);
+        }
         if (stage == Stage.STARTING) {
+            // 인사 전에 0으로 끝났다면 docker start가 신호를 컨테이너로 넘기고 끝났는지, 이미지의 진입점이 runner가 아니라서
+            // 그냥 끝났는지 가릴 수 없다. 끊긴 채점으로 보면 워커가 요청을 실패로 세지 않고(nack) 돌려놓으므로, 잘못된
+            // 이미지라면 같은 요청을 끝없이 다시 채점한다. 그래서 시작 실패(SYSTEM_ERROR)로 둔다. 서버를 끄다가 이렇게 된 채점은
+            // 2단계의 워커가 따로 맡는다. 워커는 끄기 시작한 뒤에 나온 SYSTEM_ERROR를 보내지 않고 요청을 큐에 돌려놓는다.
             return startFailure(exitCode);
         }
-        if (exitCode != null && STOPPED_FROM_OUTSIDE.contains(exitCode)) {
-            // runner는 'D'를 보낸 뒤에만 0으로 끝나고, 제출 코드(nobody)는 runner(root)에 신호를 보낼 수 없다. 그러니 'D' 없이
-            // 끊겼는데 이 종료 코드라면, 서버를 끄는 신호(Ctrl+C, IntelliJ의 Stop)가 docker CLI에도 가서 채점이 끊긴 것이다.
-            // 제출 코드의 잘못이 아니므로 RE로 남기지 않는다.
-            log.warn("judge container {} was stopped from outside at stage {} (docker exit code {})",
-                    containerName, stage, exitCode);
-            return systemError(JudgeMessages.INTERRUPTED);
+        if (exitCode != null && exitCode == 0) {
+            // runner는 'D'를 보낸 뒤에만 0으로 끝난다. 인사한 뒤에 'D' 없이 0으로 끝났다면 docker start -a가 받은 신호를
+            // 컨테이너로 넘기고 끝난 것이다(STOPPED_BY_SIGNAL의 설명). 위와 같이 다시 채점하면 되는 결과다.
+            return stoppedFromOutside(exitCode);
         }
         if (stage == Stage.RUNNING_TEST && exitCode != null && exitCode != DOCKER_FAILED) {
             // 테스트를 돌리던 중에 컨테이너가 통째로 죽었다. 우리가 죽인 것도 바깥에서 멈춘 것도 아니고(바로 위), 제출 코드
             // (nobody)는 runner(root)에 신호를 보낼 수 없다. 그러니 SIGKILL이면 커널이 메모리 부족(OOM)으로 runner를 죽인 것이다.
+            // 사람이 채점 중인 컨테이너를 docker rm -f로 지워도 137이 나오는데, 이것은 가려낼 수 없어 MLE가 된다
+            // (judge-images/java/README.md의 "직접 확인하기").
             return exitCode == KILLED
                     ? failedAt(runningTest, Verdict.MLE, JudgeMessages.KILLED_FOR_MEMORY)
                     : failedAt(runningTest, Verdict.RE, JudgeMessages.containerDiedDuringTest(exitCode));
@@ -281,6 +296,12 @@ final class JudgeSession implements AutoCloseable {
         log.warn("judge container {} ended early at stage {} (docker exit code {}): {}",
                 containerName, stage, exitCode, dockerErrorText());
         return systemError("채점 컨테이너가 예상보다 일찍 끝났어요(docker 종료 코드 " + exitCode + ").");
+    }
+
+    private JudgeResult stoppedFromOutside(int exitCode) {
+        log.warn("judge container {} was stopped from outside at stage {} (docker exit code {})",
+                containerName, stage, exitCode);
+        return interruptedResult();
     }
 
     /** runner가 인사('H')도 하지 못했다. Docker가 꺼졌는지, 이미지가 없는지 차례로 확인한다. */
@@ -302,6 +323,15 @@ final class JudgeSession implements AutoCloseable {
     private static JudgeResult systemError(String message) {
         return new JudgeResult(Verdict.SYSTEM_ERROR, null, null,
                 JudgeMessages.truncate(message, JudgeMessages.MAX_MESSAGE_BYTES));
+    }
+
+    /**
+     * 바깥에서 채점을 끊었을 때의 결과(부른 스레드의 인터럽트, docker 명령이 받은 신호). 판정은 SYSTEM_ERROR지만 interrupted를
+     * 켜서, 부른 쪽이 채점기 고장(이미지 없음, 제한 시간 초과 등)과 구별해 다시 채점할 수 있게 한다. docker create가 신호에
+     * 끝났을 때 DockerJudge도 이 결과를 돌려준다.
+     */
+    static JudgeResult interruptedResult() {
+        return new JudgeResult(Verdict.SYSTEM_ERROR, null, null, JudgeMessages.INTERRUPTED, true);
     }
 
     /** 출력이 끊긴 뒤 docker CLI가 끝나기를 잠깐 기다려 종료 코드를 얻는다. 끝나지 않으면 null. */

@@ -22,6 +22,10 @@ services:
   # 2단계(큐로 채점)부터 쓴다.
   rabbitmq:
     image: rabbitmq:4-management
+    # RabbitMQ는 데이터를 노드 이름(rabbit@호스트 이름)으로 된 폴더에 둔다. 호스트 이름을 정해 두지 않으면 컨테이너 ID가
+    # 호스트 이름이 된다. 그러면 컨테이너를 새로 만들 때마다(docker compose down 뒤 up 등) 같은 볼륨이어도 빈 노드로
+    # 시작해서 큐에 있던 메시지를 잃는다.
+    hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: battle
       RABBITMQ_DEFAULT_PASS: battle

@@ -1,26 +1,18 @@
 package com.codingbattle.worker;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.context.annotation.Bean;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 /**
- * 채점 워커. 0단계에서는 뜨기만 하고, 2단계에서 RabbitMQ 소비를 붙인다.
+ * 채점 워커. judge.request 큐에서 채점 요청을 하나씩 받아 Docker 컨테이너로 채점하고, 결과를 judge.result 큐로 보낸다.
+ * 요청을 받는 곳은 {@link JudgeRequestListener}다.
  */
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class JudgeWorkerApplication {
-
-    private static final Logger log = LoggerFactory.getLogger(JudgeWorkerApplication.class);
 
     public static void main(String[] args) {
         SpringApplication.run(JudgeWorkerApplication.class, args);
-    }
-
-    @Bean
-    ApplicationRunner announce() {
-        return args -> log.info("judge-worker started. Queue consumption arrives in stage 2.");
     }
 }

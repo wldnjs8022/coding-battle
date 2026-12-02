@@ -2,6 +2,7 @@ package com.codingbattle.judge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.codingbattle.common.judge.Verdict;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,9 +16,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * 동시 채점, 이미지·Docker가 없을 때, 그리고 runner가 제 역할을 못 할 때를 위한 안전장치를 확인한다.
+ * 동시 채점, 이미지·Docker가 없을 때, runner가 제 역할을 못 할 때를 위한 안전장치, 그리고 서버를 끄는 신호에 채점이 끊길 때를
+ * 확인한다.
  */
 class DockerJudgeLifecycleTest extends DockerJudgeTestSupport {
 
@@ -153,6 +157,8 @@ class DockerJudgeLifecycleTest extends DockerJudgeTestSupport {
         JudgeResult result = judge.judge(new JudgeRequest(problem("pair-sum"), solution("pair-sum", "Main.java")));
 
         assertThat(result.verdict()).isEqualTo(Verdict.SYSTEM_ERROR);
+        // 제한 시간이 지나 채점기가 스스로 멈춘 것은 바깥에서 끊은 것이 아니다. 다시 채점해도 같으니 그대로 결과로 보낸다.
+        assertThat(result.interrupted()).isFalse();
     }
 
     @Test
@@ -172,14 +178,15 @@ class DockerJudgeLifecycleTest extends DockerJudgeTestSupport {
         assertThat(caller.isAlive()).isFalse();
         assertThat(result.get().verdict()).isEqualTo(Verdict.SYSTEM_ERROR);
         assertThat(result.get().message()).isEqualTo("채점이 중단됐어요.");
+        assertThat(result.get().interrupted()).isTrue();
         assertThat(interruptedAfterwards).isTrue();
     }
 
     @Test
     void signalToTheDockerCliIsSystemErrorNotTheSubmissionsFault() throws Exception {
-        // ./gradlew :api:bootRun을 Ctrl+C로 끄면 Gradle이 api의 자식 프로세스에도 SIGTERM을 보낸다(java -jar를 터미널에서
-        // Ctrl+C로 끄면 프로세스 그룹 전체가 SIGINT를 받는다). 채점 중인 docker start -a도 그 신호를 받아 컨테이너로 넘기고
-        // 끝난다. runner가 테스트를 돌리다 끊긴 것처럼 보이지만 제출 코드의 잘못이 아니므로 SYSTEM_ERROR여야 한다.
+        // ./gradlew :judge-worker:bootRun을 Ctrl+C로 끄면 Gradle이 워커의 자손 프로세스에도 SIGTERM을 보낸다(java -jar를
+        // 터미널에서 Ctrl+C로 끄면 프로세스 그룹 전체가 SIGINT를 받는다). 채점 중인 docker start -a도 그 신호를 받아 컨테이너로
+        // 넘기고 끝난다. runner가 테스트를 돌리다 끊긴 것처럼 보이지만 제출 코드의 잘못이 아니므로 SYSTEM_ERROR여야 한다.
         // 예전에는 RE("실행 중에 채점 환경이 비정상 종료됐어요(docker 종료 코드 0).")가 되어 맞는 코드도 런타임 에러로 남았다.
         AtomicReference<JudgeResult> result = new AtomicReference<>();
         Thread caller = new Thread(() ->
@@ -199,6 +206,61 @@ class DockerJudgeLifecycleTest extends DockerJudgeTestSupport {
         assertThat(caller.isAlive()).isFalse();
         assertThat(result.get().verdict()).as(result.get().toString()).isEqualTo(Verdict.SYSTEM_ERROR);
         assertThat(result.get().message()).isEqualTo("채점이 중단됐어요.");
+        // 2단계의 워커는 이 표시를 보고 결과를 보내지 않은 채 요청을 큐에 돌려놓는다. 끈 워커를 다시 켜면 다시 채점한다.
+        assertThat(result.get().interrupted()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {130, 143})
+    void signalToDockerCreateIsInterruptedAndStillRemovesTheContainer(int createExitCode, @TempDir Path dir)
+            throws IOException {
+        // 끄는 신호가 docker create에 닿았다. 신호에 끝난 docker CLI의 종료 코드(130은 SIGINT, 143은 SIGTERM)를 내는 가짜
+        // docker로 흉내 내고, 불린 명령을 적어 둔다. 만들기가 끊긴 것이지 Docker나 이미지의 문제가 아니므로, 원인을 찾지 않고
+        // interrupted로 돌려줘야 워커가 결과를 보내지 않고 요청을 돌려놓는다.
+        Path calls = dir.resolve("calls.txt");
+        Path docker = script(dir.resolve("docker-create-stopped"), """
+                echo "$@" >> '%s'
+                if [ "$1" = create ]; then exit %d; fi
+                """.formatted(calls, createExitCode));
+        DockerJudge judge = recordingJudge(new DockerJudgeSettings(docker.toString(), IMAGE));
+
+        JudgeResult result = judge.judge(new JudgeRequest(problem("pair-sum"), solution("pair-sum", "Main.java")));
+
+        assertThat(result.verdict()).as(result.toString()).isEqualTo(Verdict.SYSTEM_ERROR);
+        assertThat(result.message()).isEqualTo("채점이 중단됐어요.");
+        assertThat(result.interrupted()).isTrue();
+        // 데몬이 이미 만들었을 수도 있으니 그 이름으로 지우기만 한다. 시작하지도, 원인(docker version 등)을 찾지도 않는다.
+        List<String> commands = Files.readAllLines(calls);
+        assertThat(commands).hasSize(2);
+        assertThat(commands.getFirst()).startsWith("create ");
+        String containerName = commands.getFirst().replaceFirst(".* --name (\\S+) .*", "$1");
+        assertThat(commands.getLast()).isEqualTo("rm --force " + containerName);
+    }
+
+    @Test
+    void signalToDockerStartBeforeTheRunnerSaysHelloIsInterruptedAndLeavesNoContainer(@TempDir Path dir)
+            throws IOException {
+        // 끄는 신호가 runner의 인사보다 먼저 docker start에 닿은 경우. create와 rm은 진짜 docker가 하고, docker start만
+        // 스스로에게 SIGTERM을 보내 끝난다. 신호에 끝난 프로세스의 종료 코드를 Java는 128 + 신호 번호(143)로 본다.
+        // 진짜로 만든 컨테이너가 남지 않았는지는 테스트가 끝날 때마다 leavesNoJudgeContainerBehind가 본다.
+        Path docker = script(dir.resolve("docker-start-stopped"), """
+                if [ "$1" = start ]; then kill -TERM $$; fi
+                exec docker "$@"
+                """);
+        DockerJudge judge = recordingJudge(new DockerJudgeSettings(docker.toString(), IMAGE));
+
+        JudgeResult result = judge.judge(new JudgeRequest(problem("pair-sum"), solution("pair-sum", "Main.java")));
+
+        assertThat(result.verdict()).as(result.toString()).isEqualTo(Verdict.SYSTEM_ERROR);
+        assertThat(result.message()).isEqualTo("채점이 중단됐어요.");
+        assertThat(result.interrupted()).isTrue();
+    }
+
+    /** docker 명령 자리에 넣을 sh 스크립트를 만든다. */
+    private static Path script(Path file, String body) throws IOException {
+        Files.writeString(file, "#!/bin/sh\n" + body);
+        assertThat(file.toFile().setExecutable(true)).isTrue();
+        return file;
     }
 
     private static SandboxLimits withDeadline(SandboxLimits limits, long deadlineMs) {

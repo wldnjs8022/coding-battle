@@ -1,5 +1,6 @@
 package com.codingbattle.judge;
 
+import com.codingbattle.common.judge.Verdict;
 import com.codingbattle.judge.RunnerProtocol.TestRunReport;
 import java.nio.charset.StandardCharsets;
 
