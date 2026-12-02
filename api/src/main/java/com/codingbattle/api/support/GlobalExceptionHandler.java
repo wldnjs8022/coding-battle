@@ -45,8 +45,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             // 필터에서 보내는 401(ProblemDetailAuthenticationEntryPoint)과 같은 값이다.
             headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         }
-        return handleExceptionInternal(
-                ex, errorCode.toProblemDetail(ex.getDetail()), headers, errorCode.getStatus(), request);
+        ProblemDetail body = errorCode.toProblemDetail(ex.getDetail());
+        ex.getProperties().forEach(body::setProperty);
+        return handleExceptionInternal(ex, body, headers, errorCode.getStatus(), request);
     }
 
     @ExceptionHandler(Exception.class)

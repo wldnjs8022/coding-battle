@@ -1,31 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getSubmission, toApiError } from '../api/client.ts'
 import type { SubmissionSummary } from '../api/types.ts'
 import { useApi } from '../api/useApi.ts'
 import { useAuthState } from '../auth/authStore.ts'
+import { LazyCodeEditor } from '../editor/LazyCodeEditor.tsx'
 import { readSavedCode, STARTER_CODE, useDraft, writeSavedCode } from '../editor/useDraft.ts'
 import { formatDateTime } from './labels.ts'
 import { ResultPanel } from './ResultPanel.tsx'
 import { SubmissionHistory } from './SubmissionHistory.tsx'
 import { useJudge } from './useJudge.ts'
-
-// Monaco는 몇 MB나 돼서 이 화면에 처음 들어올 때 따로 받는다. 받는 동안에는 Suspense의 fallback을 보여 준다.
-// 받지 못하면(예: 화면을 열어 둔 채 다시 빌드해서 파일 이름이 바뀌었다) lazy가 던지는 에러가 앱 전체를 지워 빈 화면이
-// 된다. 그래서 편집기 자리에만 안내 문구를 보여 준다. 머리글과 문제 본문은 그대로 남는다.
-const CodeEditor = lazy(() =>
-  import('../editor/CodeEditor.tsx').catch((error: unknown) => {
-    console.error(error)
-    return { default: EditorLoadFailed }
-  }),
-)
-
-function EditorLoadFailed() {
-  return (
-    <p className="editor-loading" role="alert">
-      편집기를 불러오지 못했어요. 새로고침해 주세요.
-    </p>
-  )
-}
 
 const REPLACE_CONFIRM_MESSAGE = '편집기에 제출하지 않은 코드가 있어요. 이 제출의 코드로 바꿀까요?'
 
@@ -137,10 +120,9 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
         <span className="muted">Java · 초안은 이 브라우저에 자동으로 저장돼요</span>
       </div>
 
+      {/* Monaco는 몇 MB나 돼서 이 화면에 처음 들어올 때 따로 받는다(LazyCodeEditor). */}
       <div className="code-editor">
-        <Suspense fallback={<p className="editor-loading">편집기를 불러오는 중…</p>}>
-          <CodeEditor value={code} onChange={changeCode} />
-        </Suspense>
+        <LazyCodeEditor value={code} onChange={changeCode} />
       </div>
 
       {/* disabled 대신 aria-disabled로 막는다. 포커스가 있는 버튼이 disabled가 되면 포커스를 잃고 페이지 맨 앞(body)으로

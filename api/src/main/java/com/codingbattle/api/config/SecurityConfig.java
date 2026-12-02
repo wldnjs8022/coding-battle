@@ -48,6 +48,10 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(LOGIN_REQUEST).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // WebSocket 연결을 맺는 HTTP 요청(핸드셰이크)에는 브라우저가 Authorization 헤더를 붙일 수 없다.
+                        // 그래서 여기서는 토큰 없이 받고, 연결한 뒤 STOMP CONNECT 프레임의 토큰으로 사용자를 확인한다
+                        // (StompAuthorizationInterceptor). 토큰이 없거나 틀리면 그 단계에서 연결을 끊는다.
+                        .requestMatchers(HttpMethod.GET, "/ws").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(Customizer.withDefaults())

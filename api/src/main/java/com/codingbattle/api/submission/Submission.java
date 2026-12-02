@@ -17,8 +17,9 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * 연습 제출 하나. 코드는 저장한 뒤로 바뀌지 않는다. 상태와 채점 결과는 {@link SubmissionStatusUpdater}의
- * 조건부 UPDATE로만 바꾸기 때문에 이 엔티티에는 값을 바꾸는 메서드가 없다.
+ * 제출 하나. 연습 제출이면 battleId가 비어 있고, 대결에서 낸 제출이면 그 대결의 id가 들어 있다. 코드는 저장한 뒤로 바뀌지
+ * 않는다. 상태와 채점 결과는 {@link SubmissionStatusUpdater}의 조건부 UPDATE로만 바꾸기 때문에 이 엔티티에는 값을 바꾸는
+ * 메서드가 없다.
  */
 @Entity
 @Table(name = "submissions")
@@ -36,6 +37,13 @@ public class Submission {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "problem_id", updatable = false)
     private Problem problem;
+
+    /**
+     * 대결에서 낸 제출이면 그 대결의 id, 연습 제출이면 null. 대결 쪽(battle 패키지)은 JPA 엔티티 없이 SQL로 다루므로 연관
+     * 관계 대신 id만 둔다.
+     */
+    @Column(updatable = false)
+    private Long battleId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, updatable = false, length = 16)
@@ -72,9 +80,16 @@ public class Submission {
         // JPA가 쓰는 기본 생성자
     }
 
+    /** 연습 제출. */
     public Submission(User user, Problem problem, String code, Instant submittedAt) {
+        this(user, problem, code, submittedAt, null);
+    }
+
+    /** @param battleId 대결에서 낸 제출이면 그 대결의 id. 연습 제출이면 null */
+    public Submission(User user, Problem problem, String code, Instant submittedAt, Long battleId) {
         this.user = user;
         this.problem = problem;
+        this.battleId = battleId;
         this.language = Language.JAVA;
         this.code = code;
         this.status = SubmissionStatus.PENDING;
@@ -91,6 +106,10 @@ public class Submission {
 
     public Problem getProblem() {
         return problem;
+    }
+
+    public Long getBattleId() {
+        return battleId;
     }
 
     public Language getLanguage() {

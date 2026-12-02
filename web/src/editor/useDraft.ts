@@ -7,9 +7,13 @@ import { useState } from 'react'
 //
 // 마지막으로 제출했거나 내 제출에서 불러온 코드도 옆에 적어 둔다(coding-battle.saved.<닉네임>.<slug>). 편집기의 코드가
 // 이것과 같으면 이미 제출 기록에 남아 있는 코드라서, 다른 제출의 코드로 바꿀 때 묻지 않아도 된다(ProblemWorkspace).
+//
+// 대결에서 쓰는 코드는 대결마다 따로 둔다(coding-battle.battle-draft.<닉네임>.<대결 id>). 문제별 초안을 같이 쓰면
+// 연습하던 문제가 대결에 나왔을 때 연습하던 코드로 시작하게 된다.
 
 const KEY_PREFIX = 'coding-battle.draft.'
 const SAVED_KEY_PREFIX = 'coding-battle.saved.'
+const BATTLE_KEY_PREFIX = 'coding-battle.battle-draft.'
 
 /** 초안이 없을 때 편집기에 넣어 주는 코드 */
 export const STARTER_CODE = `import java.io.*;
@@ -55,7 +59,15 @@ export function writeSavedCode(nickname: string, slug: string, code: string) {
  * slug마다 새로 마운트해서 써야 한다(key={slug}). 같은 컴포넌트에서 slug만 바뀌면 이전 문제의 코드가 남는다.
  */
 export function useDraft(nickname: string, slug: string): [string, (code: string) => void] {
-  const key = `${KEY_PREFIX}${nickname}.${slug}`
+  return useStoredCode(`${KEY_PREFIX}${nickname}.${slug}`)
+}
+
+/** useDraft와 같지만 대결 하나에 쓰는 코드를 저장한다. 대결마다 새로 마운트해서 써야 한다(key={battleId}). */
+export function useBattleDraft(nickname: string, battleId: number): [string, (code: string) => void] {
+  return useStoredCode(`${BATTLE_KEY_PREFIX}${nickname}.${battleId}`)
+}
+
+function useStoredCode(key: string): [string, (code: string) => void] {
   const [code, setCode] = useState(() => readDraft(key) ?? STARTER_CODE)
 
   function changeCode(next: string) {

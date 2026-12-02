@@ -1,6 +1,6 @@
 import type { SubmissionStatus, Verdict } from '../api/types.ts'
 
-// 제출 결과를 화면에 보여 줄 글자와 색. 결과 상자와 내 제출 목록이 함께 쓴다.
+// 제출 결과를 화면에 보여 줄 글자와 색. 결과 상자와 내 제출 목록, 대결 화면이 함께 쓴다.
 
 /** 판정을 화면에 보여 줄 이름 */
 export const VERDICT_LABELS: Record<Verdict, string> = {
@@ -30,6 +30,13 @@ export function verdictClassName(verdict: Verdict): string {
   }
   return verdict === 'SYSTEM_ERROR' ? 'verdict-error' : 'verdict-fail'
 }
+
+/**
+ * 채점 대기(PENDING)가 이만큼 이어지면 채점 워커를 확인해 보라는 안내를 띄운다(ResultPanel의 WorkerHint, 대결 화면의
+ * 결과 상자). 아웃박스 릴레이가 0.5초마다 요청을 큐로 보내므로, 워커가 켜져 있으면 제출은 보통 1~2초 안에 채점
+ * 중(JUDGING)이 된다. 앞에 다른 제출이 밀려 있으면 더 걸릴 수 있어서 넉넉히 잡았다.
+ */
+export const WORKER_HINT_DELAY_MS = 10_000
 
 /** 테스트 이름 "07" → "7번 테스트". 앞에 붙은 0은 뺀다. */
 export function testCaseLabel(failedCase: string): string {

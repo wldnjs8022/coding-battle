@@ -85,3 +85,165 @@ export interface ErrorResponse {
   /** 에러 종류 (예: INVALID_REQUEST, UNAUTHORIZED, PROBLEM_NOT_FOUND) */
   code: string
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// 3단계: 대결. 시각은 모두 ISO-8601 UTC 문자열이다. 화면의 남은 시간은 브라우저 시계가 아니라 serverNow와 받은 때의
+// Date.now() 차이(서버 시계와의 어긋남)를 더해 계산한다.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * 대결의 상태. WAITING(방에서 기다림) → IN_PROGRESS(시작 시각 전에는 카운트다운) → FINISHING(시간이 끝났지만 채점 중인
+ * 제출을 기다림) → FINISHED 순서로 바뀐다. 시작 전에 누가 나가면 WAITING에서 CANCELLED가 된다.
+ */
+export type BattleStatus = 'WAITING' | 'IN_PROGRESS' | 'FINISHING' | 'FINISHED' | 'CANCELLED'
+
+/**
+ * 대결이 끝난 이유.
+ * - BOTH_SOLVED: 둘 다 맞혔다. 점수가 낮은 쪽이 이긴다.
+ * - OPPONENT_CANNOT_WIN: 한 명만 맞혔고, 다른 한 명이 지금 맞혀도 그 점수보다 낮아질 수 없다(조기 종료). 맞힌 쪽이
+ *   이긴다. 점수가 같아도 먼저 맞힌 쪽이 이기므로 같은 점수가 되는 때에 끝난다. 다른 한 명의 제출이 채점 중이면 그 결과를
+ *   기다린다.
+ * - TIME_UP: 시간이 다 됐다. 맞힌 쪽이 이기고, 둘 다 못 맞히면 무승부다.
+ * - FORFEIT: 한 명이 기권했다. 상대가 이긴다.
+ * - CANCELLED: 시작 전에 한 명이 나가 방이 닫혔다. 승자가 없다.
+ */
+export type FinishReason = 'BOTH_SOLVED' | 'OPPONENT_CANNOT_WIN' | 'TIME_UP' | 'FORFEIT' | 'CANCELLED'
+
+/** 대결 참가자 한 명 */
+export interface BattleParticipant {
+  userId: number
+  nickname: string
+  /** 방을 만든 사람이면 true */
+  host: boolean
+  ready: boolean
+  /** 맞히기 전에 낸 틀린 제출(WA, TLE, MLE, RE) 수. CE와 SYSTEM_ERROR는 세지 않는다. */
+  wrongCount: number
+  /** 연 힌트 수 (0~2) */
+  hintsUsed: number
+  solved: boolean
+  /** 점수에 들어간 정답 제출의 제출 시각. 맞히기 전에는 null */
+  solvedAt: string | null
+  /** 점수(초). 낮을수록 좋다. 맞히기 전에는 null */
+  scoreSeconds: number | null
+}
+
+/** 내 대결 제출 */
+export interface BattleSubmission {
+  id: number
+  submittedAt: string
+  status: SubmissionStatus
+  verdict: Verdict | null
+  failedCase: string | null
+  timeMs: number | null
+}
+
+/** 상대의 대결 제출. 판정만 보이고 코드와 실패한 테스트, 실행 시간은 보이지 않는다. */
+export interface OpponentSubmission {
+  id: number
+  submittedAt: string
+  status: SubmissionStatus
+  verdict: Verdict | null
+}
+
+/** 내가 연 힌트 */
+export interface BattleHint {
+  /** 1 또는 2 */
+  level: number
+  text: string
+  /** 이 힌트를 열어 더해진 벌점(초) */
+  penaltySeconds: number
+}
+
+/** 이 대결에 쓰는 규칙 값. 서버 설정(app.battle.*)에서 온다. */
+export interface BattleRules {
+  durationSeconds: number
+  countdownSeconds: number
+  wrongPenaltySeconds: number
+  /** 힌트 단계마다 더하는 벌점(초). [1단계, 2단계] */
+  hintPenaltySeconds: number[]
+  /** 이 문제에 있는 힌트 수 (최대 2) */
+  hintCount: number
+}
+
+/** 대결이 끝났을 때의 결과. FINISHED와 CANCELLED에서만 있다. */
+export interface BattleResult {
+  /** 무승부이거나 취소됐으면 null */
+  winnerUserId: number | null
+  finishReason: FinishReason
+  finishedAt: string
+}
+
+/** GET /api/battles/{id} 등 대결 API 대부분의 응답. 참가자만 볼 수 있다. */
+export interface BattleView {
+  id: number
+  inviteCode: string
+  status: BattleStatus
+  problem: ProblemSummary
+  /** 시작 시각. 둘 다 준비하기 전(WAITING, CANCELLED)에는 null */
+  startsAt: string | null
+  endsAt: string | null
+  /** 이 응답을 만든 때의 서버 시각 */
+  serverNow: string
+  rules: BattleRules
+  me: BattleParticipant
+  /** 상대가 들어오기 전에는 null */
+  opponent: BattleParticipant | null
+  /** 오래된 것부터 */
+  mySubmissions: BattleSubmission[]
+  /** 오래된 것부터 */
+  opponentSubmissions: OpponentSubmission[]
+  /** 내가 연 힌트, 단계 순서 */
+  myHints: BattleHint[]
+  result: BattleResult | null
+}
+
+/** POST /api/battles 요청. problemSlug가 null이면 서버가 문제를 무작위로 고른다. */
+export interface CreateBattleRequest {
+  problemSlug: string | null
+}
+
+/** POST /api/battles/join 요청. 초대 코드는 대소문자를 가리지 않는다. */
+export interface JoinBattleRequest {
+  inviteCode: string
+}
+
+/** POST /api/battles/{id}/submissions 요청. 응답은 연습 제출과 같은 CreateSubmissionResponse(202)다. */
+export interface CreateBattleSubmissionRequest {
+  code: string
+}
+
+/** WebSocket(STOMP)으로 오는 대결 소식. /topic/battles/{id}로 오고, SUBMISSION_RESULT만 /user/queue/submissions로 온다. */
+export type BattleEvent =
+  | { type: 'PLAYER_JOINED'; battleId: number; userId: number; nickname: string }
+  | { type: 'PLAYER_READY'; battleId: number; userId: number }
+  | { type: 'BATTLE_STARTED'; battleId: number; startsAt: string; endsAt: string; serverNow: string; problemSlug: string }
+  | {
+      type: 'OPPONENT_SUBMITTED'
+      battleId: number
+      /** 낸 사람. 토픽으로 가므로 내가 낸 제출도 온다. */
+      userId: number
+      submissionId: number
+      submittedAt: string
+      /** 저장될 때 한 번(PENDING), 채점이 끝나면 한 번 더(DONE) 온다. */
+      status: SubmissionStatus
+      verdict: Verdict | null
+    }
+  | { type: 'HINT_USED'; battleId: number; userId: number; level: number }
+  | {
+      type: 'SUBMISSION_RESULT'
+      battleId: number
+      submissionId: number
+      status: 'DONE'
+      verdict: Verdict
+      failedCase: string | null
+      timeMs: number | null
+      message: string | null
+    }
+  | {
+      type: 'BATTLE_FINISHED'
+      battleId: number
+      status: 'FINISHED' | 'CANCELLED'
+      winnerUserId: number | null
+      finishReason: FinishReason
+      participants: BattleParticipant[]
+    }

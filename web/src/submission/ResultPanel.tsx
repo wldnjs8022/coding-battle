@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApiError } from '../api/client.ts'
-import type { Submission } from '../api/types.ts'
-import { STATUS_LABELS, testCaseLabel, VERDICT_LABELS, verdictClassName } from './labels.ts'
+import type { Verdict } from '../api/types.ts'
+import { STATUS_LABELS, testCaseLabel, VERDICT_LABELS, verdictClassName, WORKER_HINT_DELAY_MS } from './labels.ts'
 import type { JudgeState } from './useJudge.ts'
-
-/**
- * 채점 대기(PENDING)가 이만큼 이어지면 채점 워커를 확인해 보라는 안내를 띄운다(WorkerHint).
- * 아웃박스 릴레이가 0.5초마다 요청을 큐로 보내므로, 워커가 켜져 있으면 제출은 보통 1~2초 안에 채점 중(JUDGING)이 된다.
- * 앞에 다른 제출이 밀려 있으면 더 걸릴 수 있어서 넉넉히 잡았다.
- */
-const WORKER_HINT_DELAY_MS = 10_000
 
 interface ResultPanelProps {
   state: JudgeState
@@ -49,25 +42,40 @@ export function ResultPanel({ state, onRetry }: ResultPanelProps) {
         {/* PENDING이 아니게 되면(채점 시작, 결과, 에러) WorkerHint가 사라지면서 안내도 타이머도 함께 사라진다.
             key를 제출 id로 주어 타이머가 그 제출 하나에만 속하게 한다. 다른 제출이면 새로 마운트되어 처음부터 잰다. */}
         {state.phase === 'waiting' && state.status === 'PENDING' && <WorkerHint key={state.id} />}
-        {done !== null && <VerdictSummary submission={done} />}
+        {done !== null && <VerdictSummary result={done} />}
         {state.phase === 'failed' && <FailedSummary error={state.error} id={state.id} onRetry={retry} />}
       </div>
-      {/* 컴파일 에러처럼 길 수 있는 설명은 소리 내어 다 읽지 않도록 aria-live 영역 밖에 둔다.
-          javac의 출력은 여러 줄이고 ^로 자리를 가리키므로 줄을 바꾸지 않는다(넘치면 상자 안에서 가로로 스크롤).
-          나머지는 상자 폭에 맞춰 줄을 바꾼다. 한 줄짜리 CE 안내(package 선언, Main 클래스, 컴파일 시간 초과)와
-          예외 한 줄 등이다. 줄을 바꾸지 않으면 좁은 화면에서 안내 문장의 끝이 가려진다. */}
-      {done !== null && done.message !== null && (
-        <pre className={isCompilerOutput(done) ? 'result-message' : 'result-message result-message-wrap'}>
-          {done.message}
-        </pre>
-      )}
+      {/* 컴파일 에러처럼 길 수 있는 설명은 소리 내어 다 읽지 않도록 aria-live 영역 밖에 둔다. */}
+      {done !== null && <ResultMessage verdict={done.verdict} message={done.message} />}
     </section>
   )
 }
 
-/** javac가 낸 컴파일 에러 출력이면 true. 채점기가 직접 쓰는 CE 안내는 한 줄이다. */
-function isCompilerOutput(submission: Submission): boolean {
-  return submission.verdict === 'CE' && submission.message !== null && submission.message.includes('\n')
+/**
+ * 판정에 붙은 설명(컴파일 에러 내용, 예외 요약 등). 없으면 아무것도 그리지 않는다. 대결 화면의 결과 상자도 쓴다.
+ * javac의 출력은 여러 줄이고 ^로 자리를 가리키므로 줄을 바꾸지 않는다(넘치면 상자 안에서 가로로 스크롤).
+ * 나머지는 상자 폭에 맞춰 줄을 바꾼다. 한 줄짜리 CE 안내(package 선언, Main 클래스, 컴파일 시간 초과)와 예외 한 줄
+ * 등이다. 줄을 바꾸지 않으면 좁은 화면에서 안내 문장의 끝이 가려진다.
+ */
+export function ResultMessage({ verdict, message }: { verdict: Verdict | null; message: string | null }) {
+  if (message === null) {
+    return null
+  }
+  // javac가 낸 컴파일 에러 출력은 여러 줄이다. 채점기가 직접 쓰는 CE 안내는 한 줄이다.
+  const compilerOutput = verdict === 'CE' && message.includes('\n')
+  return <pre className={compilerOutput ? 'result-message' : 'result-message result-message-wrap'}>{message}</pre>
+}
+
+/**
+ * 채점 대기가 길어질 때 보여 주는 안내 문장. 연습 화면의 WorkerHint와 대결 화면의 결과 상자가 함께 쓴다.
+ * aria-live 영역 안에 두므로 나타날 때 한 번 읽힌다. 문장이 바뀌지 않아야 다시 읽히지 않는다.
+ */
+export function WorkerHintMessage() {
+  return (
+    <p className="result-hint">
+      채점 워커(judge-worker)가 켜져 있는지 확인해 주세요. 워커를 켜면 다시 제출하지 않아도 여기에 결과가 나와요.
+    </p>
+  )
 }
 
 /**
@@ -93,16 +101,19 @@ function WorkerHint() {
   if (!visible) {
     return null
   }
-  return (
-    <p className="result-hint">
-      채점 워커(judge-worker)가 켜져 있는지 확인해 주세요. 워커를 켜면 다시 제출하지 않아도 여기에 결과가 나와요.
-    </p>
-  )
+  return <WorkerHintMessage />
 }
 
-/** "7번 테스트에서 틀렸습니다" + "실행 시간 123ms" */
-function VerdictSummary({ submission }: { submission: Submission }) {
-  const { verdict, failedCase, timeMs } = submission
+/** VerdictSummary가 보여 주는 값. 연습 제출(Submission)과 대결 제출(BattleSubmission)이 모두 이 모양을 갖는다. */
+interface JudgedResult {
+  verdict: Verdict | null
+  failedCase: string | null
+  timeMs: number | null
+}
+
+/** "7번 테스트에서 틀렸습니다" + "실행 시간 123ms". 대결 화면의 결과 상자도 쓴다. */
+export function VerdictSummary({ result }: { result: JudgedResult }) {
+  const { verdict, failedCase, timeMs } = result
   return (
     <>
       <p className="verdict-line">
