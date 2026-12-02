@@ -1,7 +1,8 @@
 # judge-images/java
 
 제출한 Java 코드를 컴파일하고 실행하는 채점 컨테이너 이미지 `coding-battle/judge-java:1`이다.
-컨테이너를 띄우고 결과를 판정하는 쪽(호스트)은 `judge-core`의 `DockerJudge`다.
+컨테이너를 띄우고 결과를 판정하는 쪽(호스트)은 `judge-core`의 `DockerJudge`다. 채점 워커(judge-worker)가 큐에서 받은
+제출마다 이것을 부른다.
 
 ```bash
 ./gradlew :judge-core:buildJudgeImage   # 이미지 만들기. :judge-core:test 전에는 저절로 실행된다
@@ -45,6 +46,10 @@ SYSTEM_ERROR("채점 이미지가 이 채점기와 맞지 않아요")가 된다.
 `docker rm -f`가 헛돌고, 컨테이너는 그 뒤에 만들어져 채점을 끝까지 마쳤다. `docker create`가 성공했다면
 컨테이너는 그 이름으로 반드시 있으니, 무슨 일이 있어도 `docker rm -f judge-<uuid>`로 지울 수 있다.
 시간은 30~50ms쯤 더 든다.
+
+다만 `docker create` 자체가 신호에 끊기면(Ctrl+C처럼 워커를 끄는 신호는 docker 명령에도 간다) 비슷한 일이
+아직 남는다. 데몬이 `docker rm -f`보다 늦게 만들기를 마치면 시작하지 않은 컨테이너(Created)가 드물게 남을 수 있다.
+이 컨테이너는 아무것도 실행하지 않는다. 아래 "직접 확인하기"의 명령으로 지운다.
 
 ## 프로토콜
 
@@ -209,7 +214,7 @@ javac는 runner와 같은 root로 10초 안에 끝나야 한다(넘으면 CE "�
    프로세스를 죽인다. 제출 코드는 `choom`으로 OOM 점수를 1000으로 올려 둬서 runner 대신 제출 코드 쪽이 죽고,
    runner는 `/sys/fs/cgroup/memory.events`의 `oom_kill` 숫자가 늘었는지로 알아챈다 → MLE. 그래도 runner가
    죽으면 컨테이너가 SIGKILL(137)로 끝나고 호스트가 MLE로 판정한다. 제출 코드는 runner에 신호를 보낼 수 없으니
-   137은 메모리 부족이다
+   137은 메모리 부족이다. 다만 사람이 채점 중인 컨테이너를 `docker rm -f`로 지워도 137이 나온다(아래 "직접 확인하기")
 
 `unable to create native thread`도 `OutOfMemoryError`지만 메모리가 아니라 `--pids-limit`에 걸린 것이라 RE다.
 
@@ -276,11 +281,20 @@ runner JVM은 `-XX:+DisplayVMOutputToStderr`로도 띄운다. JVM이 스스로 �
 ## 직접 확인하기
 
 ```bash
-docker image inspect coding-battle/judge-java:1 --format '{{.Id}}'     # 이미지가 있는지
-docker ps -a --filter name=judge-                                       # 남은 채점 컨테이너가 있는지(평소에는 비어 있다)
-docker rm -f $(docker ps -aq --filter name=judge-)                      # 서버를 강제로 끈 뒤 남은 컨테이너 정리
+docker image inspect coding-battle/judge-java:1 --format '{{.Id}}'           # 이미지가 있는지
+docker ps -a --filter name=judge-                                             # 채점 컨테이너 목록(채점 중이 아니면 보통 비어 있다)
+docker ps -aq --filter name=judge- --filter status=created | xargs -r docker rm # 시작하지 못하고 남은(Created) 컨테이너만 정리. 없으면 아무것도 하지 않는다
 ```
 
+도는 컨테이너는 채점을 마치면 `--rm` 덕에 저절로 지워진다. 워커를 `kill -9`로 죽여 혼자 남은 컨테이너도 채점을 마저
+하고 사라진다. 저절로 지워지지 않는 것은 시작하지 못한 컨테이너(Created)뿐이라서 위 명령은 그것만 지운다.
+
+채점 중인 컨테이너는 `docker rm -f`로 지우지 않는다. 컨테이너가 SIGKILL(137)로 끝나는데, 호스트는 테스트를 돌리던 중의
+137을 메모리 부족으로 보므로(위 "메모리") 맞는 코드도 MLE로 판정한다(테스트를 돌리던 중이 아니면 SYSTEM_ERROR). 워커는
+그 판정을 그대로 api에 보내고, api는 처음 받은 결과를 바꾸지 않는다. 그래서 `docker rm -f`는 워커와 채점기
+테스트(`./gradlew :judge-core:test`)를 모두 끈 뒤에만 쓴다.
+
 채점기 테스트(`./gradlew :judge-core:test`)가 진짜 Docker로 정답 풀이 5개, 느린 풀이, 오답, 컴파일 오류, 악성 코드
-24가지, 동시 채점, 이미지·Docker가 없을 때, 제한 시간 안전장치, 채점 중에 docker 명령이 신호를 받았을 때를 확인한다.
+24가지, 동시 채점, 이미지·Docker가 없을 때, 제한 시간 안전장치, docker 명령(`docker create`, `docker start`)이 신호를
+받았을 때(runner가 인사하기 전도)를 확인한다.
 좀비 리더 도우미를 쓰는 두 테스트는 도우미가 aarch64(arm64)용이라 다른 CPU에서는 건너뛴다.

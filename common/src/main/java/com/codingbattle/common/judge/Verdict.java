@@ -1,7 +1,10 @@
-package com.codingbattle.judge;
+package com.codingbattle.common.judge;
 
 /**
  * 채점 결과. 테스트케이스를 번호순으로 돌리다가 처음 실패한 케이스의 판정이 전체 판정이 된다.
+ *
+ * <p>채점기(judge-core)가 내고, 워커가 결과 메시지({@link JudgeResultMessage})에 담아 api로 보낸다. 그래서 둘이 함께 쓰는
+ * common에 둔다.
  */
 public enum Verdict {
     /** 모든 테스트케이스를 맞혔다. */

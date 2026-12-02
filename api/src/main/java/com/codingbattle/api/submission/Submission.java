@@ -2,7 +2,7 @@ package com.codingbattle.api.submission;
 
 import com.codingbattle.api.problem.Problem;
 import com.codingbattle.api.user.User;
-import com.codingbattle.judge.Verdict;
+import com.codingbattle.common.judge.Verdict;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

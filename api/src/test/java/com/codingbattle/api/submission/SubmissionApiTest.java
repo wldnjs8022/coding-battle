@@ -9,7 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.codingbattle.api.FakeJudge;
+import com.codingbattle.api.FakeWorker;
 import com.codingbattle.api.IntegrationTest;
 import com.codingbattle.api.auth.JwtTokenService;
 import com.codingbattle.api.problem.Problem;
@@ -17,21 +17,16 @@ import com.codingbattle.api.problem.ProblemRepository;
 import com.codingbattle.api.user.User;
 import com.codingbattle.api.user.UserRepository;
 import com.codingbattle.api.user.UserService;
-import com.codingbattle.judge.JudgeRequest;
-import com.codingbattle.judge.JudgeResult;
-import com.codingbattle.judge.Verdict;
+import com.codingbattle.common.judge.JudgeRequestMessage;
+import com.codingbattle.common.judge.Verdict;
 import com.jayway.jsonpath.JsonPath;
-import com.zaxxer.hikari.HikariDataSource;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,7 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 제출 API의 계약(상태 코드, 응답 모양, 에러 문장)과, 채점 상태가 PENDING → JUDGING → DONE으로 바뀌는 모습을 HTTP로 확인한다.
- * 채점은 FakeJudge가 하고, 테스트가 결과를 정하거나 채점을 잠시 붙잡아 둔다.
+ * 채점 요청은 진짜 아웃박스 릴레이와 RabbitMQ를 거쳐 FakeWorker에게 가고, 테스트가 결과를 정하거나 채점을 잠시 붙잡아 둔다.
  */
 @IntegrationTest
 class SubmissionApiTest {
@@ -84,21 +79,12 @@ class SubmissionApiTest {
     SubmissionRepository submissionRepository;
 
     @Autowired
-    JudgeProperties judgeProperties;
-
-    @Autowired
-    FakeJudge fakeJudge;
-
-    @Autowired
-    DataSource dataSource;
+    FakeWorker fakeWorker;
 
     private String token;
 
     /** 이 테스트가 붙잡아 둔 채점. 테스트가 중간에 실패해도 @AfterEach가 모두 풀어 준다. */
     private final List<CountDownLatch> holds = new ArrayList<>();
-
-    /** 이 테스트가 커넥션 풀에서 빌려 둔 커넥션. 테스트가 중간에 실패해도 @AfterEach가 모두 돌려준다. */
-    private final List<Connection> borrowedConnections = new ArrayList<>();
 
     /** 이 테스트가 API로 낸 제출. */
     private final List<Long> submittedIds = new ArrayList<>();
@@ -108,19 +94,16 @@ class SubmissionApiTest {
         token = tokenOf("submitter");
     }
 
-    /** 다음 테스트가 빈 채점 대기열에서 시작하도록, 붙잡아 둔 채점을 풀고 이 테스트의 제출이 모두 끝나기를 기다린다. */
+    /** 다음 테스트가 조용한 큐에서 시작하도록, 붙잡아 둔 채점을 풀고 이 테스트의 제출이 모두 끝나기를 기다린다. */
     @AfterEach
-    void finishAllJudging() throws SQLException {
-        for (Connection connection : borrowedConnections) {
-            connection.close();
-        }
+    void finishAllJudging() {
         holds.forEach(CountDownLatch::countDown);
         awaitAllDone(submittedIds);
     }
 
     @Test
     void submitAnswersAcceptedWithWhereToFindTheResult() throws Exception {
-        MvcResult result = submit(token, SLUG, FakeJudge.uniqueCode("accepted"))
+        MvcResult result = submit(token, SLUG, FakeWorker.uniqueCode("accepted"))
                 .andExpect(status().isAccepted())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andReturn();
@@ -133,12 +116,14 @@ class SubmissionApiTest {
     }
 
     @Test
-    void statusGoesFromPendingToJudgingToDoneWithTheJudgeResult() throws Exception {
-        // 채점 스레드를 모두 붙잡아 두면 새 제출은 대기열에서 PENDING으로 기다린다.
-        CountDownLatch releaseOthers = occupyAllJudgeThreads();
-        String code = FakeJudge.uniqueCode("lifecycle");
-        CountDownLatch releaseThis = hold();
-        fakeJudge.willWaitThenReturn(code, releaseThis, new JudgeResult(Verdict.WA, "03", 123, "3번 테스트의 출력이 달라요."));
+    void statusGoesFromPendingToJudgingToDoneWithTheWorkersResult() throws Exception {
+        // 워커가 요청을 받고도 JUDGING을 보내지 않게 붙잡아 두면 제출은 PENDING에 머문다.
+        String code = FakeWorker.uniqueCode("lifecycle");
+        CountDownLatch startJudging = hold();
+        CountDownLatch finishJudging = hold();
+        fakeWorker.holdBeforeJudging(code, startJudging);
+        fakeWorker.holdBeforeDone(code, finishJudging);
+        fakeWorker.willFinish(code, Verdict.WA, "03", 123, "3번 테스트의 출력이 달라요.");
 
         long id = submitAndGetId(SLUG, code);
 
@@ -155,15 +140,15 @@ class SubmissionApiTest {
         assertThat(idOf(pending)).isEqualTo(id);
         assertThat((String) pending.get("submittedAt")).matches(UTC_TIMESTAMP);
 
-        // 앞의 채점이 끝나면 이 제출 차례가 온다. 채점기 안에서 붙잡혀 있는 동안은 JUDGING이고 결과는 아직 없다.
-        releaseOthers.countDown();
+        // 워커가 JUDGING을 보내면 JUDGING이 되고, DONE을 보내기 전까지 결과는 아직 없다.
+        startJudging.countDown();
         Map<String, Object> judging = awaitStatus(id, "JUDGING");
         assertThat(judging)
                 .containsEntry("verdict", null)
                 .containsEntry("timeMs", null)
                 .containsEntry("judgedAt", null);
 
-        releaseThis.countDown();
+        finishJudging.countDown();
         Map<String, Object> done = awaitStatus(id, "DONE");
         assertThat(done).containsOnlyKeys(DETAIL_FIELDS)
                 .containsEntry("verdict", "WA")
@@ -176,76 +161,11 @@ class SubmissionApiTest {
         assertThat(judgedAt).matches(UTC_TIMESTAMP);
         assertThat(Instant.parse(judgedAt)).isAfterOrEqualTo(Instant.parse((String) done.get("submittedAt")));
 
-        // 채점기는 문제 폴더에서 읽은 그 문제(시간 제한, 테스트케이스)를 받았다.
-        JudgeRequest request = fakeJudge.requestFor(code);
-        assertThat(request.problem().slug()).isEqualTo(SLUG);
-        assertThat(request.problem().timeLimitMs()).isEqualTo(1000);
-        assertThat(request.problem().testCases()).hasSize(4);
-        // 채점은 몇 초씩 걸린다. 그동안 트랜잭션을 열어 두면 DB 커넥션을 계속 붙잡게 된다.
-        assertThat(fakeJudge.judgedInsideTransaction(code)).isFalse();
-    }
-
-    @Test
-    void exceptionFromTheJudgeEndsAsSystemErrorWithoutShowingItsMessage() throws Exception {
-        String code = FakeJudge.uniqueCode("judge-throws");
-        fakeJudge.willThrow(code, new IllegalStateException("secret internal detail"));
-
-        long id = submitAndGetId(SLUG, code);
-
-        Map<String, Object> done = awaitStatus(id, "DONE");
-        assertThat(done)
-                .containsEntry("verdict", "SYSTEM_ERROR")
-                .containsEntry("message", "채점 중에 서버에 문제가 생겼어요. 잠시 후 다시 제출해 주세요.")
-                .containsEntry("failedCase", null)
-                .containsEntry("timeMs", null);
-        assertThat((String) done.get("judgedAt")).matches(UTC_TIMESTAMP);
-    }
-
-    @Test
-    void submissionThatDoesNotFitInTheQueueEndsAsSystemErrorWithoutBeingJudged() throws Exception {
-        CountDownLatch release = occupyAllJudgeThreads();
-        List<Long> waiting = new ArrayList<>();
-        for (int i = 0; i < judgeProperties.queueCapacity(); i++) {
-            waiting.add(submitAndGetId(SLUG, FakeJudge.uniqueCode("waiting-" + i)));
-        }
-        String overflowCode = FakeJudge.uniqueCode("overflow");
-
-        // 대기열이 가득 차도 제출 자체는 받는다(202).
-        long overflow = submitAndGetId(SLUG, overflowCode);
-
-        // 대기열에 넣지 못한 제출은 채점 스레드가 비기를 기다리지 않고 바로 SYSTEM_ERROR로 끝난다.
-        assertThat(awaitStatus(overflow, "DONE"))
-                .containsEntry("verdict", "SYSTEM_ERROR")
-                .containsEntry("message", "채점 대기열이 가득 찼어요. 잠시 후 다시 제출해 주세요.")
-                .containsEntry("failedCase", null)
-                .containsEntry("timeMs", null);
-        assertThat(getSubmission(token, waiting.getLast())).containsEntry("status", "PENDING");
-
-        // 대기열에서 기다리던 제출은 채점 스레드가 풀려나면 차례로 채점된다.
-        release.countDown();
-        awaitAllDone(waiting);
-        for (long id : waiting) {
-            assertThat(getSubmission(token, id)).containsEntry("verdict", "AC");
-        }
-        assertThat(fakeJudge.hasJudged(overflowCode)).isFalse();
-    }
-
-    @Test
-    void submissionThatDoesNotFitInTheQueueEndsEvenWhenOnlyOneConnectionIsFree() throws Exception {
-        // 커넥션 풀에 커넥션이 하나만 남은 상황을 만든다. 대기열이 가득 찬 제출이 한꺼번에 몰려 다른 요청들이 커넥션을
-        // 모두 쥐고 있을 때와 같다. 제출 요청은 커넥션 하나로 끝나야 한다. 커넥션을 쥔 채 하나를 더 빌리려 하면 아무도
-        // 내주지 않아 30초(커넥션 대기 제한) 동안 멈추고, 그 제출은 SYSTEM_ERROR가 되지 못한 채 PENDING으로 남는다.
-        occupyAllJudgeThreads();
-        for (int i = 0; i < judgeProperties.queueCapacity(); i++) {
-            submitAndGetId(SLUG, FakeJudge.uniqueCode("waiting-" + i));
-        }
-        borrowAllConnectionsButOne();
-
-        long overflow = submitAndGetId(SLUG, FakeJudge.uniqueCode("overflow-one-free-connection"));
-
-        assertThat(awaitStatus(overflow, "DONE"))
-                .containsEntry("verdict", "SYSTEM_ERROR")
-                .containsEntry("message", "채점 대기열이 가득 찼어요. 잠시 후 다시 제출해 주세요.");
+        // 워커는 DB를 보지 않는다. 채점에 필요한 것(문제, 테스트셋 해시, 코드)을 모두 메시지로 받았다.
+        String testsetHash = problemRepository.findBySlug(SLUG).orElseThrow().getTestsetHash();
+        assertThat(fakeWorker.deliveries(code)).singleElement()
+                .extracting(FakeWorker.Delivery::request)
+                .isEqualTo(new JudgeRequestMessage(id, SLUG, testsetHash, code));
     }
 
     @ParameterizedTest
@@ -289,12 +209,12 @@ class SubmissionApiTest {
 
     @Test
     void submittingToAnUnknownProblemIsNotFound() throws Exception {
-        expectProblemNotFound(submit(token, "no-such-problem", FakeJudge.uniqueCode("unknown-problem")));
+        expectProblemNotFound(submit(token, "no-such-problem", FakeWorker.uniqueCode("unknown-problem")));
     }
 
     @Test
     void submissionOfAnotherUserIsNotFound() throws Exception {
-        long id = submitAndGetId(SLUG, FakeJudge.uniqueCode("someone-elses"));
+        long id = submitAndGetId(SLUG, FakeWorker.uniqueCode("someone-elses"));
 
         mockMvc.perform(get("/api/submissions/{id}", id).header(HttpHeaders.AUTHORIZATION, bearer(tokenOf("intruder"))))
                 .andExpect(status().isNotFound())
@@ -324,7 +244,7 @@ class SubmissionApiTest {
         User other = userService.findOrCreate("list_other");
         Problem sumTwo = problemRepository.findBySlug("sum-two").orElseThrow();
         Problem maxNumber = problemRepository.findBySlug("max-number").orElseThrow();
-        // 채점 대기열을 거치지 않게 DB에 바로 넣는다. 1초 간격으로 넣되 마지막 두 개는 제출 시각을 같게 한다.
+        // 채점 요청(아웃박스)을 거치지 않게 DB에 바로 넣는다. 1초 간격으로 넣되 마지막 두 개는 제출 시각을 같게 한다.
         Instant base = Instant.now();
         List<Long> mine = new ArrayList<>();
         for (int i = 0; i <= 20; i++) {
@@ -379,7 +299,7 @@ class SubmissionApiTest {
         String staleToken = jwtTokenService.issue(deleted).getTokenValue();
         userRepository.delete(deleted);
 
-        expectUnauthorized(submit(staleToken, SLUG, FakeJudge.uniqueCode("deleted-user")));
+        expectUnauthorized(submit(staleToken, SLUG, FakeWorker.uniqueCode("deleted-user")));
     }
 
     @Test
@@ -391,34 +311,10 @@ class SubmissionApiTest {
         expectUnauthorized(mockMvc.perform(get("/api/submissions").param("problemSlug", SLUG)));
     }
 
-    /** 채점 스레드를 모두 붙잡아 둔다. 돌려준 latch를 풀면 놓아준다. */
-    private CountDownLatch occupyAllJudgeThreads() throws Exception {
-        CountDownLatch release = hold();
-        List<Long> ids = new ArrayList<>();
-        for (int i = 0; i < judgeProperties.concurrency(); i++) {
-            String code = FakeJudge.uniqueCode("occupy-" + i);
-            fakeJudge.willWaitThenReturn(code, release, FakeJudge.ACCEPTED);
-            ids.add(submitAndGetId(SLUG, code));
-        }
-        // 모두 JUDGING이면 스레드마다 하나씩 붙잡혀 있고 대기열은 비어 있다.
-        for (long id : ids) {
-            awaitStatus(id, "JUDGING");
-        }
-        return release;
-    }
-
     private CountDownLatch hold() {
         CountDownLatch latch = new CountDownLatch(1);
         holds.add(latch);
         return latch;
-    }
-
-    /** 커넥션 풀의 커넥션을 하나만 남기고 모두 빌린다. @AfterEach가 돌려준다. */
-    private void borrowAllConnectionsButOne() throws SQLException {
-        int poolSize = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
-        for (int i = 0; i < poolSize - 1; i++) {
-            borrowedConnections.add(dataSource.getConnection());
-        }
     }
 
     /** 이 테스트의 사용자(submitter)로 제출하고 id를 돌려준다. */

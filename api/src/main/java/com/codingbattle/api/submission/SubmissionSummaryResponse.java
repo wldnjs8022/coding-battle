@@ -1,6 +1,6 @@
 package com.codingbattle.api.submission;
 
-import com.codingbattle.judge.Verdict;
+import com.codingbattle.common.judge.Verdict;
 import java.time.Instant;
 
 /**

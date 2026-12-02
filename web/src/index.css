@@ -584,6 +584,12 @@ article > h1 {
   margin-top: 0.5rem;
 }
 
+/* 채점 대기가 길어질 때 워커를 확인해 보라는 안내(ResultPanel의 WorkerHint). 에러가 아니므로 흐린 글자로 보여 준다. */
+.result-hint {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 /* 컴파일 에러 같은 긴 설명. 상자 안에서만 스크롤한다. */
 .result-message {
   max-height: 16rem;

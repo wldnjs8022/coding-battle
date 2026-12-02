@@ -1,9 +1,8 @@
-package com.codingbattle.api.submission;
+package com.codingbattle.worker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import com.codingbattle.api.FakeJudge;
 import com.codingbattle.judge.DockerJudge;
 import com.codingbattle.judge.DockerJudgeSettings;
 import java.util.function.BooleanSupplier;
@@ -13,7 +12,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
- * 채점 이미지가 없을 때 서버를 멈추지 않고 경고만 남기는지 본다. Spring 없이, isImageAvailable()의 결과만 바꾼
+ * 채점 이미지가 없을 때 워커를 멈추지 않고 경고만 남기는지 본다. Spring 없이, isImageAvailable()의 결과만 바꾼
  * DockerJudge를 넣고 로그 출력을 확인한다.
  */
 @ExtendWith(OutputCaptureExtension.class)

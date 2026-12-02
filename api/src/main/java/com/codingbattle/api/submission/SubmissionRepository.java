@@ -26,11 +26,4 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
             WHERE s.user.id = :userId AND s.problem.id = :problemId
             ORDER BY s.submittedAt DESC, s.id DESC""")
     List<SubmissionSummaryResponse> findRecentSummaries(long userId, long problemId, Limit limit);
-
-    /**
-     * 채점에 필요한 값만 읽는다. 채점 스레드는 트랜잭션 밖에서 돌아서 엔티티의 LAZY 연관(문제)을 건드리면 안 되는데,
-     * 엔티티 대신 값만 받으면 그럴 일이 아예 없다.
-     */
-    @Query("SELECT new com.codingbattle.api.submission.JudgeTarget(s.problem.slug, s.code) FROM Submission s WHERE s.id = :id")
-    Optional<JudgeTarget> findJudgeTarget(long id);
 }

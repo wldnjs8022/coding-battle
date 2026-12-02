@@ -2,6 +2,7 @@ package com.codingbattle.judge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.codingbattle.common.judge.Verdict;
 import com.codingbattle.judge.RunnerProtocol.TestRunReport;
 import com.codingbattle.judge.TestCaseJudge.Outcome;
 import java.nio.charset.StandardCharsets;

@@ -1,14 +1,16 @@
 package com.codingbattle.api.submission;
 
+import com.codingbattle.api.outbox.OutboxEventType;
+import com.codingbattle.api.outbox.OutboxRepository;
 import com.codingbattle.api.problem.Problem;
 import com.codingbattle.api.problem.ProblemRepository;
 import com.codingbattle.api.support.ApiException;
 import com.codingbattle.api.support.ErrorCode;
 import com.codingbattle.api.user.User;
 import com.codingbattle.api.user.UserRepository;
+import com.codingbattle.common.judge.JudgeRequestMessage;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,29 +24,36 @@ public class SubmissionService {
     private final SubmissionRepository submissionRepository;
     private final ProblemRepository problemRepository;
     private final UserRepository userRepository;
-    private final ApplicationEventPublisher eventPublisher;
+    private final OutboxRepository outboxRepository;
 
     public SubmissionService(
             SubmissionRepository submissionRepository,
             ProblemRepository problemRepository,
             UserRepository userRepository,
-            ApplicationEventPublisher eventPublisher) {
+            OutboxRepository outboxRepository) {
         this.submissionRepository = submissionRepository;
         this.problemRepository = problemRepository;
         this.userRepository = userRepository;
-        this.eventPublisher = eventPublisher;
+        this.outboxRepository = outboxRepository;
     }
 
     /**
-     * 제출을 PENDING으로 저장한다. 채점은 이 트랜잭션이 커밋된 다음에 {@link JudgeQueue}가 채점 스레드에 넘긴다.
+     * 제출을 PENDING으로 저장하고, 같은 트랜잭션에서 채점 요청을 아웃박스에 적는다. 둘은 함께 커밋되거나 함께 롤백되므로
+     * "저장됐는데 채점 요청은 없는 제출"도, "없는 제출에 대한 채점 요청"도 생기지 않는다. RabbitMQ로 보내는 일은 커밋한
+     * 뒤에 아웃박스 릴레이(outbox.OutboxRelay)가 한다.
      */
     @Transactional
     public SubmitResponse submit(long userId, SubmitRequest request) {
         // 서명이 맞는 토큰이라도 그사이 DB를 초기화했다면 사용자가 없다. 이때는 다시 로그인하게 한다(/api/me와 같다).
         User user = userRepository.findById(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
         Problem problem = findProblem(request.problemSlug());
-        Submission submission = submissionRepository.save(new Submission(user, problem, request.code(), Instant.now()));
-        eventPublisher.publishEvent(new SubmissionCreatedEvent(submission.getId()));
+        Instant now = Instant.now();
+        Submission submission = submissionRepository.save(new Submission(user, problem, request.code(), now));
+        // 워커는 DB를 보지 않으므로 채점에 필요한 것을 모두 담는다. testsetHash는 api가 시작할 때 problems/에서 읽어 둔
+        // 값이다. 워커는 자기가 읽은 문제 폴더의 해시와 다르면(그사이 테스트케이스가 바뀌었으면) 채점하지 않는다.
+        JudgeRequestMessage judgeRequest = new JudgeRequestMessage(
+                submission.getId(), problem.getSlug(), problem.getTestsetHash(), submission.getCode());
+        outboxRepository.append(OutboxEventType.JUDGE_REQUESTED, submission.getId(), judgeRequest, now);
         return new SubmitResponse(submission.getId(), submission.getStatus());
     }
 
