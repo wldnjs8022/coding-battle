@@ -18,6 +18,17 @@ public enum ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 주소를 찾을 수 없어요."),
     PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "문제를 찾을 수 없어요."),
     SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "제출을 찾을 수 없어요."),
+    // 대결. 참가자가 아닌 사람에게는 그 대결이 있어도 404로 답해서, 그 번호의 대결이 있는지조차 알려 주지 않는다.
+    BATTLE_NOT_FOUND(HttpStatus.NOT_FOUND, "대결을 찾을 수 없어요."),
+    INVITE_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "초대 코드에 맞는 방이 없어요."),
+    BATTLE_FULL(HttpStatus.CONFLICT, "방이 가득 찼어요."),
+    BATTLE_ALREADY_STARTED(HttpStatus.CONFLICT, "이미 시작했거나 끝난 대결이에요."),
+    // 한 사람은 끝나지 않은 대결에 하나만 들어갈 수 있다. 응답에 그 대결의 번호(battleId)를 함께 실어 보낸다.
+    ALREADY_IN_BATTLE(HttpStatus.CONFLICT, "이미 참여 중인 대결이 있어요."),
+    BATTLE_NOT_STARTED(HttpStatus.CONFLICT, "아직 대결이 시작되지 않았어요."),
+    BATTLE_OVER(HttpStatus.CONFLICT, "대결이 끝났어요."),
+    ALREADY_SOLVED(HttpStatus.CONFLICT, "이미 맞혔어요."),
+    NO_MORE_HINTS(HttpStatus.CONFLICT, "더 열 힌트가 없어요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "응답은 JSON으로만 보낼 수 있어요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문은 JSON으로 보내 주세요."),

@@ -103,6 +103,28 @@ class ProblemSyncServiceTest {
         assertThat(sumAfter.getUpdatedAt()).isAfter(sumBefore.getUpdatedAt());
     }
 
+    /** 힌트도 문제 폴더에서 맞춘다. 대결은 앞의 두 단계만 쓴다. */
+    @Test
+    void changedOrRemovedHintsUpdateTheProblem() throws IOException {
+        Path problems = copyFixture();
+        Path hintsMd = problems.resolve("sum-two/hints.md");
+        String original = Files.readString(hintsMd);
+        String changed = original.replace("int에 다 들어갈까?", "int로 충분할까?");
+        assertThat(changed).isNotEqualTo(original); // 바꾸려던 문장이 정말 있었는지
+        Files.writeString(hintsMd, changed);
+
+        assertThat(problemSyncService.sync(problems)).isEqualTo(new SyncResult(0, 1, 1, List.of()));
+        assertThat(find("sum-two").getHints())
+                .hasSize(2)
+                .isEqualTo(new ProblemLoader().load(problems.resolve("sum-two")).hints())
+                .first().asString().contains("int로 충분할까?");
+
+        // hints.md를 지우면 힌트가 없는 문제가 된다.
+        Files.delete(hintsMd);
+        assertThat(problemSyncService.sync(problems)).isEqualTo(new SyncResult(0, 1, 1, List.of()));
+        assertThat(find("sum-two").getHints()).isEmpty();
+    }
+
     @Test
     void newFolderIsInsertedAndRemovedFolderIsKeptInDatabase() throws IOException {
         Path problems = copyFixture();

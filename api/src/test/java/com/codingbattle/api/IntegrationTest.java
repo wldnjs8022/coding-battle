@@ -22,6 +22,9 @@ import org.springframework.context.annotation.Import;
  *
  * <p>아웃박스 릴레이도 진짜로 돈다. 제출하면 채점 요청이 테스트용 RabbitMQ의 judge.request로 나가고, judge-worker 대신
  * {@link FakeWorker}가 받아 결과를 judge.result로 돌려보낸다. 테스트가 결과를 정해 두거나 채점을 잠시 붙잡아 둘 수 있다.
+ *
+ * <p>대결 코드는 시스템 시계 대신 테스트가 손으로 돌리는 {@link TestClock}을 쓴다. 1초마다 도는 대결 스케줄러도 진짜로
+ * 돌므로, 시계를 앞으로 돌리면 1초 안에 시간 종료나 조기 종료가 처리된다.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
@@ -29,7 +32,7 @@ import org.springframework.context.annotation.Import;
         webEnvironment = WebEnvironment.RANDOM_PORT,
         properties = "app.problems.dir=" + IntegrationTest.PROBLEMS_FIXTURE_DIR)
 @AutoConfigureMockMvc
-@Import({TestcontainersConfiguration.class, MessagingTestConfiguration.class})
+@Import({TestcontainersConfiguration.class, MessagingTestConfiguration.class, BattleTestConfiguration.class})
 public @interface IntegrationTest {
 
     /** 테스트용 문제 두 개(max-number, sum-two). Gradle은 테스트를 api/ 폴더에서 실행하므로 그 기준 경로다. */

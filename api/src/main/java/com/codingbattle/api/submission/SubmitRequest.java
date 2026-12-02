@@ -13,11 +13,16 @@ public record SubmitRequest(
         @NotBlank(message = PROBLEM_SLUG_REQUIRED)
         String problemSlug,
 
-        @NotBlank(message = "코드를 입력해 주세요.")
-        @MaxUtf8Bytes(value = MAX_CODE_BYTES, message = "코드는 64KB까지 제출할 수 있어요.")
+        @NotBlank(message = CODE_REQUIRED)
+        @MaxUtf8Bytes(value = MAX_CODE_BYTES, message = CODE_TOO_LARGE)
         String code) {
 
     static final String PROBLEM_SLUG_REQUIRED = "문제를 골라 주세요.";
 
-    static final int MAX_CODE_BYTES = 64 * 1024;
+    /** 대결 제출(battle.BattleSubmitRequest)도 같은 규칙과 문장으로 검사하도록 공개한다. */
+    public static final String CODE_REQUIRED = "코드를 입력해 주세요.";
+
+    public static final String CODE_TOO_LARGE = "코드는 64KB까지 제출할 수 있어요.";
+
+    public static final int MAX_CODE_BYTES = 64 * 1024;
 }

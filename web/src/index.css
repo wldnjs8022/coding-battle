@@ -655,3 +655,453 @@ article > h1 {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- 헤더 메뉴 (문제, 대결) ---------- */
+
+.site-nav-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+}
+
+.site-nav {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-nav-link {
+  display: inline-block;
+  padding: 0.375rem 0.625rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: 6px;
+}
+
+.site-nav-link:hover {
+  color: var(--text);
+  background: var(--code-bg);
+}
+
+/* 지금 있는 메뉴. 색만으로 알리지 않도록 밑줄도 긋는다. */
+.site-nav-link[aria-current] {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
+}
+
+/* 눈에는 보이지 않고 화면 읽기 프로그램만 읽는 글 */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- 대결 로비 ---------- */
+
+.lobby-intro {
+  margin: -0.5rem 0 1.5rem;
+}
+
+.lobby-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 40rem) {
+  .lobby-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.lobby-card,
+.invite-card {
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.lobby-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.lobby-form label {
+  font-weight: 600;
+}
+
+.lobby-form .error-box {
+  margin: 0;
+}
+
+.lobby-form .button {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+}
+
+.error-box p {
+  margin: 0;
+}
+
+.error-box p + a {
+  display: inline-block;
+  margin-top: 0.25rem;
+}
+
+.invite-input {
+  font-family: var(--font-mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+/* ---------- 대결 방: 공통 ---------- */
+
+/* 대결 방은 넓은 틀(is-wide) 안에 있다. 대기, 카운트다운, 결과처럼 편집기가 없는 화면은 가운데에 좁게 놓는다. */
+.battle-narrow {
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+.battle-room .notice {
+  margin-top: 0;
+}
+
+/* 내 제출, 상대의 제출 목록. 연습 화면의 내 제출과 모양은 같지만 누를 수 없다. */
+.battle-history-item {
+  cursor: default;
+}
+
+.battle-history-item:hover {
+  border-color: var(--border);
+}
+
+.history-time.battle-elapsed {
+  min-width: 3.5rem;
+}
+
+.battle-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+@media (min-width: 48rem) {
+  .battle-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------- 대결 방: 대기 ---------- */
+
+.invite-card {
+  margin-bottom: 1.5rem;
+}
+
+.invite-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.invite-code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.2em;
+}
+
+.player-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.player-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.player-row.is-empty {
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.player-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.player-ready {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.badge {
+  padding: 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--accent);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.battle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.battle-actions .button {
+  min-width: 7rem;
+}
+
+.battle-narrow > .field-hint {
+  margin-bottom: 1.5rem;
+}
+
+.rule-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.rule-list li + li {
+  margin-top: 0.25rem;
+}
+
+/* ---------- 대결 방: 카운트다운 ---------- */
+
+.battle-countdown {
+  padding: 3rem 0;
+  text-align: center;
+}
+
+.countdown-number {
+  margin: 1rem 0;
+  font-size: clamp(5rem, 22vw, 9rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 대결 방: 대결 중 ---------- */
+
+.battle-arena {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+/* 남은 시간, 내 점수, 상대 요약. 좁은 화면에서는 줄을 바꿔 쌓는다. */
+.battle-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 2rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+/* 넓은 화면에서는 문제 본문을 내려 읽는 동안에도 남은 시간이 보이게 위에 붙여 둔다.
+   좁은 화면에서는 막대가 여러 줄이라 붙여 두면 읽을 자리를 너무 많이 가린다. */
+@media (min-width: 64rem) {
+  .battle-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  /* 키보드로 옮겨 간 곳이나 링크로 간 곳이 위에 붙은 막대에 가려지지 않게, 막대 높이만큼 띄워서 스크롤한다. */
+  html:has(.battle-bar) {
+    scroll-padding-top: 7rem;
+  }
+}
+
+.battle-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 6rem;
+}
+
+.battle-stat-label,
+.battle-stat-note {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.battle-stat-label {
+  overflow-wrap: anywhere;
+}
+
+.battle-stat-value {
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1분도 남지 않았다. */
+.battle-stat-value.is-urgent {
+  color: var(--danger);
+}
+
+.battle-bar-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.submit-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.submit-note {
+  margin-right: auto;
+  font-weight: 700;
+}
+
+.hint-box {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+}
+
+.hint-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.markdown.hint-text {
+  margin-top: 0.5rem;
+}
+
+.hint-text > :last-child {
+  margin-bottom: 0;
+}
+
+.opponent-state {
+  margin: 0;
+  font-weight: 700;
+}
+
+.opponent-counts {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+/* ---------- 대결 방: 결과 ---------- */
+
+.battle-headline {
+  margin-bottom: 0.5rem;
+  font-size: 2rem;
+}
+
+.battle-reason {
+  margin: 0 0 1.5rem;
+  font-size: 1.0625rem;
+}
+
+/* 표가 화면보다 넓으면 표만 가로로 스크롤한다. */
+.score-table-wrap {
+  margin-bottom: 0.5rem;
+  overflow-x: auto;
+}
+
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.score-table th,
+.score-table td {
+  padding: 0.625rem 0.875rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+/* 닉네임(최대 20자)에는 띄어쓰기가 없어서, 줄이 바뀌지 않으면 그 칸이 넓어져 좁은 화면에서 상대 칸이 옆으로 밀려나
+   가려진다. body의 overflow-wrap: break-word는 표 칸의 최소 너비를 줄이지 못하므로, 대기 화면의 .player-name처럼
+   anywhere로 아무 곳에서나 줄을 바꾼다. */
+.score-table thead th {
+  overflow-wrap: anywhere;
+}
+
+.score-table tbody th {
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.score-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 이름 칸은 아무 곳에서나 줄을 바꾸므로(위 .score-table thead th), 배지는 통째로 다음 줄로 넘어가게 묶는다.
+   묶지 않으면 좁은 칸에서 '(이'와 '김)'처럼 배지가 반으로 잘린다. 짧은 이름도 글자 단위로 쪼개지지 않게 칸의 최소
+   너비를 둔다. */
+.score-table thead th {
+  min-width: 5em;
+}
+
+.score-table thead .badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  white-space: nowrap;
+}
+
+.badge-win {
+  color: var(--success);
+}
+
+.finished-hints {
+  margin-top: 1.5rem;
+}
+
+.battle-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 2rem;
+}

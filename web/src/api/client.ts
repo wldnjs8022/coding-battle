@@ -15,15 +15,24 @@ export class ApiError extends Error {
   /** 서버가 보낸 code (예: PROBLEM_NOT_FOUND). api 서버의 응답이 없으면 NETWORK_ERROR, 형식이 다르면 UNKNOWN_ERROR */
   readonly code: string
   readonly detail: string
+  /**
+   * 에러 본문에 type, title, status, detail, instance, code 말고 더 들어 있던 값(RFC 9457의 확장 멤버).
+   * 예: ALREADY_IN_BATTLE의 battleId. 없으면 빈 객체다.
+   */
+  readonly extensions: Readonly<Record<string, unknown>>
 
-  constructor(status: number, code: string, detail: string) {
+  constructor(status: number, code: string, detail: string, extensions: Record<string, unknown> = {}) {
     super(detail)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.detail = detail
+    this.extensions = extensions
   }
 }
+
+/** problem+json 본문의 기본 필드. 이것 말고 더 있는 값은 ApiError.extensions에 담는다. */
+const STANDARD_ERROR_FIELDS = new Set(['type', 'title', 'status', 'detail', 'instance', 'code'])
 
 interface RequestOptions {
   method?: 'GET' | 'POST'
@@ -82,9 +91,12 @@ async function readError(response: Response): Promise<ApiError> {
   const contentType = response.headers.get('Content-Type') ?? ''
   if (contentType.includes('json')) {
     try {
-      const body = (await response.json()) as Partial<ErrorResponse>
+      const body = (await response.json()) as Partial<ErrorResponse> & Record<string, unknown>
       if (body.code && body.detail) {
-        return new ApiError(response.status, body.code, body.detail)
+        const extensions = Object.fromEntries(
+          Object.entries(body).filter(([name]) => !STANDARD_ERROR_FIELDS.has(name)),
+        )
+        return new ApiError(response.status, body.code, body.detail, extensions)
       }
     } catch {
       // 본문이 JSON이 아니면 아래 기본 메시지를 쓴다.

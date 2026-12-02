@@ -5,7 +5,8 @@
 // loader.config({ monaco })로 그것을 쓰라고 알려 준다. 그러면 CDN에 아무 요청도 하지 않는다.
 // (loader.config는 편집기가 처음 그려지기 전에 불려야 한다. 그래서 @monaco-editor/react는 이 파일에서만 쓴다)
 //
-// Monaco는 몇 MB나 되므로 문제 화면에서 lazy()로 불러온다. 로그인, 문제 목록 화면은 이 파일을 받지 않는다.
+// Monaco는 몇 MB나 되므로 LazyCodeEditor.tsx가 lazy()로 불러온다(문제 화면, 대결 화면). 로그인, 문제 목록, 대결 로비
+// 화면은 이 파일을 받지 않는다.
 
 // Monaco 안의 글자(오른쪽 클릭 메뉴, 찾기 창, 화면 읽기 프로그램 안내 등)를 한국어로 바꾼다.
 // Monaco 모듈은 처음 실행될 때 이 번역을 읽으므로 다른 Monaco import보다 먼저 둔다.

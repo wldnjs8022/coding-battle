@@ -42,6 +42,14 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+  task:
+    scheduling:
+      pool:
+        # @Scheduled 작업(아웃박스 릴레이, 대결 확인)을 돌리는 스레드 수. 기본값은 1이다. 릴레이는 RabbitMQ의 확인을
+        # 기다리느라 한 차례에 최대 confirm-timeout(5초)까지 스레드를 쥐고 있을 수 있는데, 스레드가 하나면 그동안 1초마다
+        # 돌아야 하는 대결 확인(시간 종료, 조기 종료)이 밀린다. STOMP 프레임은 이 스레드가 아니라 config.WebSocketConfig가
+        # 따로 준 스레드 풀에서 처리한다. config.SchedulingConfig의 설명도 본다.
+        size: 2
 
 management:
   endpoints:
@@ -68,3 +76,16 @@ app:
     confirm-timeout: 5s
     # RabbitMQ에 연결하지 못했을 때 다시 해 보기 전에 쉬는 시간.
     connect-retry-delay: 5s
+  # 1:1 대결의 규칙(battle.BattleProperties). 점수를 초 단위로 매기므로 countdown, duration과 벌점들은 초 단위로 떨어지는
+  # 값만 쓸 수 있다(1500ms 같은 값이면 api가 뜨지 않는다).
+  battle:
+    # 둘 다 준비한 뒤 대결이 시작될 때까지 세는 시간(카운트다운).
+    countdown: 5s
+    # 대결 시간. 시간 종료(TIME_UP)를 손으로 해 보려면 짧게 줄여 띄운다(예: ./gradlew :api:bootRun --args='--app.battle.duration=1m').
+    duration: 30m
+    # 맞히기 전에 낸 틀린 제출(WA, TLE, MLE, RE) 하나마다 점수에 더하는 벌점.
+    wrong-penalty: 5m
+    # 힌트를 열 때 더하는 벌점. [1단계, 2단계] 순서다. 둘 다 열면 3분 + 7분 = 10분이다. 대결은 힌트를 2단계까지만 쓴다.
+    hint-penalties: [3m, 7m]
+    # 진행 중인 대결을 훑어 시간 종료와 조기 종료를 확인하는 간격. 앞 차례가 끝나고 이만큼 쉰 뒤 다시 돈다.
+    tick-interval: 1s
