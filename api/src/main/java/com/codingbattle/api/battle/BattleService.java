@@ -38,6 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>잠근 뒤에 참가자를 읽고, 상태와 시각을 확인한 다음 바꾼다.</li>
  *   <li>소식은 커밋된 뒤에 나간다({@link BattleNotifier}).</li>
  * </ol>
+ *
+ * <p>기권과 힌트를 연 뒤의 확인은 대결을 끝내는 임계 구역이라 지금 고른 끝내기 방법(app.battle.finish-strategy)을 따른다
+ * ({@link BattleReferee}). 기본값인 비관적 락은 위의 순서 그대로다. 힌트를 적는 일 자체는 어느 방법이든 위의 순서로 한다.
  */
 @Service
 public class BattleService {
@@ -161,14 +164,20 @@ public class BattleService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public SubmitResponse submit(long userId, long battleId, String code) {
         Locked locked = lockAsParticipant(battleId, userId);
-        // 시각은 잠금을 얻은 뒤에 읽는다. 종료 직전의 제출과 시간 종료 확인(스케줄러)이 겹쳐도, 먼저 잠근 쪽의 시각으로
-        // 판단하므로 "시간 안에 받은 제출인데 종료 확인은 그것을 못 봤다" 같은 일이 없다.
+        // 시각은 잠금을 얻은 뒤에 읽는다. 종료 직전의 제출과 시간 종료 확인(스케줄러)이 겹쳐도 먼저 잠근 쪽의 시각으로 판단한다.
+        // 비관적 락이면 확인도 이 잠금 뒤에 줄을 서서 이 제출을 본다. 잠그지 않는 끝내기 방법은 이 제출을 못 본 채 정했더라도
+        // 쓰려는 순간 이 잠금을 기다리고, 그 뒤에 다시 확인하거나(조건부 UPDATE) 아래의 version으로 알아챈다(낙관적 락). 그래서
+        // "시간 안에 받은 제출인데 종료 확인은 그것을 못 봤다" 같은 끝이 커밋되지 않는다.
         Instant now = clock.now();
         requireOpenFor(locked, now);
         // 참가자면 사용자 행이 있다(battle_participants의 외래 키). 서명이 맞는 토큰인데 사용자가 없다면 DB를 초기화한 것이다.
         User user = userRepository.findById(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
         Problem problem = findProblem(locked.battle().problemId());
         Submission submission = submissionService.saveAndRequestJudging(user, problem, code, now, battleId);
+        // 버전 규칙(BattleRepository): 대결 제출을 넣는 트랜잭션은 대결의 version을 올린다. 낙관적 락으로 끝내려는 쪽이 이 제출이
+        // 커밋되기 전에 읽었다면 "채점 중인 제출이 없으니 시간 종료"로 정했을 수 있다. version이 바뀌었으니 그 쓰기는 0행이 되고,
+        // 다시 읽어 이 제출을 본다. 올리지 않으면 종료 직전에 받은 이 제출을 무시한 TIME_UP이 커밋될 수 있다.
+        repository.bumpVersion(battleId);
         notifier.toBattle(new OpponentSubmitted(
                 battleId, userId, submission.getId(), now, SubmissionStatus.PENDING, null));
         return new SubmitResponse(submission.getId(), submission.getStatus());
@@ -189,10 +198,13 @@ public class BattleService {
             throw new ApiException(ErrorCode.NO_MORE_HINTS);
         }
         repository.openHint(battleId, userId, level, now);
+        // 버전 규칙(BattleRepository): 힌트를 적는 트랜잭션도 대결의 version을 올린다. 힌트는 이 사람이 받을 수 있는 가장 좋은
+        // 점수를 올리기만 해서, 못 본 판정은 조기 종료를 미룰 뿐이다. 그래도 규칙을 하나로 두려고 올린다.
+        repository.bumpVersion(battleId);
         notifier.toBattle(new HintUsed(battleId, userId, level));
         // 벌점이 늘어 이 사람이 받을 수 있는 가장 좋은 점수가 올랐다. 상대가 이미 맞혔다면 조기 종료(OPPONENT_CANNOT_WIN)
         // 조건이 지금 맞을 수 있으므로, 1초 뒤의 스케줄러를 기다리지 않고 바로 확인한다.
-        referee.review(locked.battle(), now);
+        referee.reviewAfterHint(battleId, now);
         return new BattleHint(level, hints.get(level - 1), properties.hintPenaltySeconds(level));
     }
 
@@ -232,24 +244,18 @@ public class BattleService {
      *       기권으로 끝나고 늦으면 거절돼, 결과가 스케줄러의 타이밍에 따라 달라진다.</li>
      *   <li>FINISHING, FINISHED, CANCELLED에서도 409(BATTLE_OVER)다.</li>
      * </ul>
+     *
+     * <p>기권은 대결을 끝내는 임계 구역이라 지금 고른 끝내기 방법이 한다({@link BattleReferee#forfeit}). 비관적 락은 3단계
+     * 그대로 대결 행을 잠근 뒤 시각을 읽고 위의 규칙으로 정한다. 조건부 UPDATE와 낙관적 락은 잠그지 않고 읽어 같은 규칙으로
+     * 정한 뒤, 받을 조건(IN_PROGRESS이고 종료 시각 전)을 WHERE에 넣은 UPDATE로 끝낸다. 낙관적 락은 둘이 더 있다. 다시 매긴
+     * 성적으로는 종료 규칙이 이미 대결을 끝낸다면(예: 시도를 다 써서 그만둔 채점 결과가 둘 다 맞힘을 남겼다, 따라잡을 수 없음이
+     * 시간이 흘러 막 맞았는데 아직 확인이 돌지 않았다) 확인이 하듯 그 끝내기를 쓰고 409(BATTLE_OVER)로 답한다. 이때 던지는
+     * {@link FinishedBeforeForfeitException}으로는 롤백하지 않아서(noRollbackFor) 그 끝내기가 커밋되고 종료 소식도 바로 나간다.
+     * 다른 쓰기와 계속 부딪혀 시도 횟수를 다 쓰면 409(BATTLE_BUSY)로 답한다.
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = FinishedBeforeForfeitException.class)
     public BattleView forfeit(long userId, long battleId) {
-        Locked locked = lockAsParticipant(battleId, userId);
-        // 시각은 잠금을 얻은 뒤에 읽는다(submit과 같다).
-        Instant now = clock.now();
-        Battle battle = locked.battle();
-        switch (battle.status()) {
-            case WAITING -> throw new ApiException(ErrorCode.BATTLE_NOT_STARTED);
-            case IN_PROGRESS -> {
-                if (!now.isBefore(Objects.requireNonNull(battle.endsAt()))) {
-                    throw new ApiException(ErrorCode.BATTLE_OVER);
-                }
-                Participant opponent = opponentOf(locked.participants(), userId);
-                referee.finish(battle, FinishReason.FORFEIT, opponent == null ? null : opponent.userId(), now);
-            }
-            case FINISHING, FINISHED, CANCELLED -> throw new ApiException(ErrorCode.BATTLE_OVER);
-        }
+        Instant now = referee.forfeit(battleId, userId);
         return viewOf(findBattle(battleId), repository.findParticipants(battleId), userId, now);
     }
 

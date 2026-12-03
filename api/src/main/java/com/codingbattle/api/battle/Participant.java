@@ -7,7 +7,7 @@ import org.jspecify.annotations.Nullable;
  * 대결 참가자 한 명. battle_participants 행과 그 사람의 닉네임이다.
  *
  * <p>wrongCount, solvedAt, solvedSubmissionId, scoreSeconds는 제출에서 계산해 저장해 둔 성적이다. 채점 결과가 반영될
- * 때마다 {@link BattleReferee}가 다시 계산해 바뀐 값만 고쳐 쓴다.
+ * 때마다 심판({@link BattleReferee})이 지금 고른 끝내기 방법({@link BattleFinisher})으로 다시 계산해 바뀐 값만 고쳐 쓴다.
  *
  * @param host               방을 만든 사람인지
  * @param wrongCount         점수에 넣는 틀린 제출 수. 앞선 제출이 채점 중이면 그 앞까지만 센 값이다

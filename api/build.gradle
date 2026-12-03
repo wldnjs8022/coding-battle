@@ -28,6 +28,9 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-rabbitmq'
 }
 
+// 4단계 동시성 실험(battle.ConcurrencyLab)에 붙인 JUnit 태그. test에서는 빼고 concurrencyLab에서만 돌린다(아래).
+def concurrencyLabTag = 'concurrency-lab'
+
 // 아래 test 설정이 judge-worker의 bootJar 태스크를 찾으므로, judge-worker의 build.gradle을 먼저 읽게 한다.
 // (Gradle은 프로젝트를 이름순으로 읽어서, 그대로 두면 api를 judge-worker보다 먼저 읽는다.)
 evaluationDependsOn(':judge-worker')
@@ -56,4 +59,43 @@ tasks.named('test') {
     outputs.dir(layout.buildDirectory.dir('judge-worker-logs')).withPropertyName('workerLogs')
     // jar 경로는 테스트 JVM을 띄울 때 계산해 시스템 속성 worker.jar로 넘긴다. 설정 단계에는 jar가 아직 없을 수 있다.
     jvmArgumentProviders.add({ ['-Dworker.jar=' + workerJar.get().asFile.absolutePath] } as CommandLineArgumentProvider)
+    // 4단계의 동시성 실험은 빼고 돈다(아래 concurrencyLab).
+    useJUnitPlatform {
+        excludeTags concurrencyLabTag
+    }
+}
+
+// 4단계 동시성 실험(테스트의 battle.ConcurrencyLab). 대결을 끝내는 세 방법과 테스트에만 있는 순진한 방법 셋을 상황 여섯에서
+// 여러 판 돌려 build/reports/concurrency-lab/results.md에 표로 남긴다. 몇 분 걸리고, 맞는지 확인하는 테스트가 아니라 재는
+// 실험이라서 ./gradlew build(위의 test)에는 넣지 않고 부를 때만 돈다.
+//   ./gradlew :api:concurrencyLab                  칸(방법 × 상황)마다 21판
+//   ./gradlew :api:concurrencyLab -Plab.rounds=60  칸마다 60판
+tasks.register('concurrencyLab', Test) {
+    description = 'Compares the three ways to finish a battle (and three naive ones) and writes a results table.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags concurrencyLabTag
+    }
+    // 태그가 어떻게 되든 실험 클래스만 돌게 한 번 더 막는다.
+    filter {
+        includeTestsMatching 'com.codingbattle.api.battle.ConcurrencyLab'
+    }
+    // test와 같은 이유로 테스트의 시간대를 한국으로 둔다.
+    systemProperty 'user.timezone', 'Asia/Seoul'
+    // 판 수는 3의 배수가 좋다. 경우는 판 번호를 3으로 나눈 나머지로 고르므로, 그래야 경우가 셋인 상황(S1~S3, S6)은 경우마다
+    // 같은 수만큼, 경우가 둘인 상황(S4, S5)은 2:1로 돈다.
+    systemProperty 'lab.rounds', providers.gradleProperty('lab.rounds').getOrElse('21')
+    // 세지 않고 먼저 돌리는 판 수(칸마다). JIT와 연결 풀을 데운다.
+    systemProperty 'lab.warmup', providers.gradleProperty('lab.warmup').getOrElse('1')
+    def reportDir = layout.buildDirectory.dir('reports/concurrency-lab')
+    systemProperty 'lab.reportDir', reportDir.get().asFile.absolutePath
+    outputs.dir(reportDir).withPropertyName('labReport')
+    // 재는 실험이라 입력이 그대로여도 매번 다시 돈다(지난 결과도 빌드 캐시도 쓰지 않는다).
+    outputs.upToDateWhen { false }
+    outputs.cacheIf { false }
+    doLast {
+        logger.lifecycle("Concurrency lab report: ${reportDir.get().file('results.md').asFile}")
+    }
 }

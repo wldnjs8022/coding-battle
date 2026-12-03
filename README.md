@@ -2,21 +2,24 @@
 
 노트북 한 대에서 혼자 돌려 보는 1:1 코딩 테스트 대결 서버다. 비동기 채점, 실시간 통신, 동시성을 직접 짜 보고 일부러 깨뜨려 보는 공부용 프로젝트다. 설계는 [설계 문서](https://claude.ai/artifact/DN5Fzo27KXoC3kuXpM8b6A)에 있다.
 
-## 지금 상태: 3단계 끝
+## 지금 상태: 4단계 끝
 
 | 된 것 | 확인 방법 |
 | --- | --- |
 | 닉네임 로그인(JWT), 문제 목록·본문 API | `./gradlew :api:test` |
 | 문제 5개: 괄호 짝 맞추기, 동전 최소 개수, 미로 탈출, 합이 K인 쌍, 구간 합 구하기 | `./gradlew :common:checkProblems` |
 | 채점 엔진: 제출마다 Docker 컨테이너 하나. 5문제의 정답 풀이는 AC, 악성 코드는 의도한 판정 | `./gradlew :judge-core:test` (102개) |
-| 연습 제출 API: 제출과 채점 요청을 한 트랜잭션에 저장(아웃박스)하고, 큐로 돌아온 채점 결과를 한 번만 반영. 다시 켤 때 끝나지 않은 제출의 채점 요청을 다시 보냄. 결과와 내 제출 목록 조회 | `./gradlew :api:test` (219개) |
+| 연습 제출 API: 제출과 채점 요청을 한 트랜잭션에 저장(아웃박스)하고, 큐로 돌아온 채점 결과를 한 번만 반영. 다시 켤 때 끝나지 않은 제출의 채점 요청을 다시 보냄. 결과와 내 제출 목록 조회 | `./gradlew :api:test` (304개) |
 | 채점 워커: RabbitMQ에서 채점 요청을 하나씩 받아 Docker로 채점하고, 결과를 보낸 것이 확인된 뒤에야 요청을 ack | `./gradlew :judge-worker:test` (28개) |
 | 2단계 완성 조건: 채점 중에 워커를 `kill -9` 해도, 같은 결과를 두 번 보내도 결과가 한 번만 반영 | `./gradlew :api:test --tests '*RealWorkerEndToEndTest' --rerun` |
-| 1:1 대결 API: 방 만들기(6자리 초대 코드), 초대 코드로 들어가기, 준비(둘 다 준비하면 5초 뒤 시작, 30분), 대결 제출, 힌트, 나가기(시작 전), 기권(대결 중). 제출한 순서대로 점수를 매기고(결과가 늦게 와도 점수는 같다), 둘 다 맞힘·따라잡을 수 없음·시간 종료·기권으로 끝냄. 1초마다 도는 스케줄러가 시간 종료와 조기 종료를 확인 | `./gradlew :api:test` (219개) |
+| 1:1 대결 API: 방 만들기(6자리 초대 코드), 초대 코드로 들어가기, 준비(둘 다 준비하면 5초 뒤 시작, 30분), 대결 제출, 힌트, 나가기(시작 전), 기권(대결 중). 제출한 순서대로 점수를 매기고(결과가 늦게 와도 점수는 같다), 둘 다 맞힘·따라잡을 수 없음·시간 종료·기권으로 끝냄. 1초마다 도는 스케줄러가 시간 종료와 조기 종료를 확인 | `./gradlew :api:test` (304개) |
 | 실시간 소식: STOMP(WebSocket)로 들어옴, 준비, 시작, 제출과 판정, 힌트, 끝을 두 사람에게 알림. DB에 커밋한 뒤에만 보내고, 끝났다는 소식은 한 번만. 내 채점 결과의 자세한 내용은 나에게만 | `./gradlew :api:test --tests '*BattleStompTest'` |
 | 3단계 완성 조건: 브라우저 탭 두 개(닉네임 두 개)로 한 판을 끝까지 | `./gradlew :api:test --tests '*BattleEndToEndTest' --rerun`, 손으로는 아래 "대결 (3단계)" |
 | React 화면: 로그인, 문제 목록, 문제 보기, Java 코드 편집기(Monaco), 채점 결과, 내 제출, 채점 대기가 길면 워커를 확인하라는 안내 | `cd web && npm run build` |
 | React 대결 화면: 로비(방 만들기, 초대 코드로 들어가기), 대결 방(대기, 카운트다운, 대결, 시간 끝, 결과, 닫힌 방). 서버 시계로 재는 남은 시간, 끊기면 다시 연결 | `cd web && npm run build` |
+| 대결을 끝내는 세 방법: 비관적 락(기본값), 조건부 UPDATE, 낙관적 락(V6의 `battles.version`). 설정 `app.battle.finish-strategy`로 고른다 | `./gradlew :api:test` (304개) |
+| 4단계 완성 조건: 같은 대결을 여러 곳이 한꺼번에 끝내려 해도(요청 100개를 한꺼번에 보내는 상황 다섯과 채점 결과 둘만 겹치는 상황 하나, 방법 셋) 종료 소식은 1번, 승자는 1명이고, 끝 상태가 같은 일을 하나씩 한 어떤 순서의 결과와 같고, 끝낼 때를 만든 채점 결과나 기권이 바로 끝냄 | `./gradlew :api:test --tests '*BattleFinishRaceTest' --rerun` |
+| 동시성 실험: 세 방법과 테스트에만 있는 순진한 방법 셋을 상황 여섯에서 여러 판 돌려 견준 표. 결정은 [ADR 0001](docs/adr/0001-battle-finish-concurrency.md) | `./gradlew :api:concurrencyLab` |
 
 ## 준비물
 
@@ -99,6 +102,8 @@ api는 `api/src/main/resources/application.yml`의 `app.outbox`에서 아웃박�
 | `wrong-penalty` | `5m` | 맞히기 전에 낸 틀린 제출(WA, TLE, MLE, RE) 하나마다 점수에 더하는 벌점 |
 | `hint-penalties` | `[3m, 7m]` | 힌트 1단계와 2단계를 열 때 더하는 벌점. 꼭 두 개다 |
 | `tick-interval` | `1s` | 진행 중인 대결을 훑어 시간 종료와 조기 종료를 확인하는 간격. 앞 차례가 끝나고 이만큼 쉰 뒤 다시 돈다 |
+| `finish-strategy` | `PESSIMISTIC` | 대결을 끝내는 곳(채점 결과 반영, 위의 확인, 힌트를 연 뒤의 확인, 기권)을 지키는 방법. `PESSIMISTIC`(비관적 락), `CONDITIONAL`(조건부 UPDATE), `OPTIMISTIC`(낙관적 락) 중 하나다. 아래 "대결을 끝내는 세 방법 (4단계)" |
+| `optimistic-max-attempts` | `5` | `OPTIMISTIC`이 한 번 확인할 때 쓰기를 해 보는 최대 횟수(1 이상). 충돌하면 쉬지 않고 바로 다시 읽어 다시 정한다. 다 쓰면 예외 없이 그만두고 다음 확인에 맡긴다. 기권이 다 쓰면 409(`BATTLE_BUSY`)로 답한다 |
 
 `spring.task.scheduling.pool.size`(`2`)는 `@Scheduled` 작업(아웃박스 릴레이, 대결 확인)을 돌리는 스레드 수다. 기본값 1이면 릴레이가 RabbitMQ의 확인을 기다리며 스레드를 5초까지 쥐고 있는 동안 1초마다 돌아야 하는 대결 확인이 밀린다. WebSocket(STOMP) 프레임은 이 스레드가 아니라 따로 둔 스레드 풀에서 처리한다(아래 "스케줄러").
 
@@ -107,6 +112,8 @@ api는 `api/src/main/resources/application.yml`의 `app.outbox`에서 아웃박�
 ```bash
 ./gradlew :api:bootRun --args='--app.battle.duration=1m'
 ```
+
+끝내기 방법도 같은 식으로 바꿔 띄울 수 있다(예: `--args='--app.battle.finish-strategy=OPTIMISTIC'`). 화면과 API는 그대로이고 누가 이기는지를 정하는 규칙도 같다. 다른 것은 같은 대결에 요청이 몰릴 때 무엇이 무엇을 기다리는지다. 그 밖의 작은 차이(낙관적 락만 기권에 `BATTLE_BUSY`를 줄 수 있다, 따라잡을 수 없음이 시간이 흘러 막 맞았는데 확인이 아직 돌지 않은 1초 안쪽에 온 기권은 방법마다 다르게 끝난다)는 아래 "요청 (REST)"와 "대결을 끝내는 세 방법 (4단계)"에 있다.
 
 워커는 `judge-worker/src/main/resources/application.yml`에서 정한다.
 
@@ -199,7 +206,7 @@ WAITING ──둘 다 준비──▶ IN_PROGRESS ──시간 종료, 채점 �
 
 ### 요청 (REST)
 
-대결 API는 모두 `/api/battles` 아래의 REST이고, 상태를 바꾸는 요청도 모두 여기로 온다. 다른 API처럼 로그인 토큰이 있어야 하고, 참가자가 아닌 사람에게는 대결이 있어도 404(`BATTLE_NOT_FOUND`)로 답한다. 대결을 바꾸는 요청은 대결 행을 잠근 뒤의 상태를 보고 받을지 정한다(아래 "여럿이 동시에 바꿀 때").
+대결 API는 모두 `/api/battles` 아래의 REST이고, 상태를 바꾸는 요청도 모두 여기로 온다. 다른 API처럼 로그인 토큰이 있어야 하고, 참가자가 아닌 사람에게는 대결이 있어도 404(`BATTLE_NOT_FOUND`)로 답한다. 대결을 바꾸는 요청은 대결 행을 잠근 뒤의 상태를 보고 받을지 정한다(아래 "여럿이 동시에 바꿀 때"). 기권만은 끝내기 방법(`app.battle.finish-strategy`)을 따른다. 기본값인 비관적 락은 똑같이 잠근 뒤에 정하고, 다른 두 방법은 잠그지 않고 읽어 정한 뒤 받을 조건(진행 중, 끝나는 시각 전)을 UPDATE의 WHERE로 한 번 더 확인한다(아래 "대결을 끝내는 세 방법 (4단계)"). 받을 조건은 어느 쪽이든 같다. 다만 낙관적 락만 다르게 답하는 경우가 둘 있다. 규칙대로라면 이미 끝났어야 할 대결(예: 따라잡을 수 없음이 시간이 흘러 막 맞았는데 1초마다 도는 확인이 아직 돌지 않았다)에 온 기권이면, 그 끝내기를 쓰고 커밋한 뒤 `BATTLE_OVER`로 답한다. 같은 대결의 다른 쓰기와 계속 부딪혀 정한 횟수를 다 쓰면 `BATTLE_BUSY`로 답한다.
 
 | 요청 | 하는 일 | 409로 거절할 때 |
 | --- | --- | --- |
@@ -210,7 +217,7 @@ WAITING ──둘 다 준비──▶ IN_PROGRESS ──시간 종료, 채점 �
 | `POST /api/battles/{id}/submissions` | 대결 제출(202). 연습 제출과 같은 길로 채점한다 | 시작 시각 전(`BATTLE_NOT_STARTED`), 끝나는 시각부터와 끝났거나 닫힌 대결(`BATTLE_OVER`), 이미 맞혔다(`ALREADY_SOLVED`) |
 | `POST /api/battles/{id}/hints` | 다음 단계의 힌트를 연다. 본문은 연 사람만 응답으로 받는다 | 제출과 같다. 더 열 힌트가 없다(`NO_MORE_HINTS`) |
 | `POST /api/battles/{id}/leave` | 나가기. 시작 전(WAITING)의 방을 닫는다(CANCELLED). 이미 닫힌 방이면 아무것도 바꾸지 않고 화면만 준다 | 시작했다(`BATTLE_ALREADY_STARTED`, 카운트다운 중과 FINISHING도), 끝났다(`BATTLE_OVER`) |
-| `POST /api/battles/{id}/forfeit` | 기권. 진행 중(카운트다운 포함)이면 끝내고 상대가 이긴다(FORFEIT) | 시작 전(`BATTLE_NOT_STARTED`), 끝나는 시각부터와 끝났거나 닫힌 대결(`BATTLE_OVER`) |
+| `POST /api/battles/{id}/forfeit` | 기권. 진행 중(카운트다운 포함)이면 끝내고 상대가 이긴다(FORFEIT) | 시작 전(`BATTLE_NOT_STARTED`), 끝나는 시각부터와 끝났거나 닫힌 대결(`BATTLE_OVER`. 낙관적 락은 규칙대로라면 이미 끝났어야 할 대결이면 그 기권이 그렇게 끝낸 뒤 이렇게 답한다). 끝내기 방법이 낙관적 락일 때만, 같은 대결의 다른 쓰기와 계속 부딪혀 정한 횟수를 다 썼다(`BATTLE_BUSY`) |
 
 | 코드(409) | 화면에 나오는 문장 |
 | --- | --- |
@@ -221,6 +228,7 @@ WAITING ──둘 다 준비──▶ IN_PROGRESS ──시간 종료, 채점 �
 | `BATTLE_OVER` | 대결이 끝났어요. |
 | `ALREADY_SOLVED` | 이미 맞혔어요. |
 | `NO_MORE_HINTS` | 더 열 힌트가 없어요. |
+| `BATTLE_BUSY` | 다른 요청과 겹쳐서 처리하지 못했어요. 다시 시도해 주세요. 대결은 그대로라서 다시 누르면 된다(낙관적 락의 기권에서만 나온다) |
 
 없는 대결(`BATTLE_NOT_FOUND`), 없는 문제(`PROBLEM_NOT_FOUND`), 맞는 방이 없는 초대 코드(`INVITE_CODE_NOT_FOUND`)는 404다. 에러 본문은 다른 API와 같은 모양(RFC 9457, `code`에 위의 이름)이고, 제출 본문의 검사(빈 코드, 64KB가 넘는 코드)도 연습 제출과 같다.
 
@@ -250,7 +258,7 @@ WAITING ──둘 다 준비──▶ IN_PROGRESS ──시간 종료, 채점 �
 
 ### 여럿이 동시에 바꿀 때
 
-같은 대결을 두 사람의 요청, 채점 결과, 스케줄러가 한꺼번에 바꾸려 할 수 있다(동시에 준비, 나가기와 상대의 준비가 겹침, 기권과 정답이 겹침, 시간 종료와 정답이 겹침). 대결을 바꾸는 트랜잭션은 모두 같은 순서를 지킨다(`battle.BattleRepository`의 설명).
+같은 대결을 두 사람의 요청, 채점 결과, 스케줄러가 한꺼번에 바꾸려 할 수 있다(동시에 준비, 나가기와 상대의 준비가 겹침, 기권과 정답이 겹침, 시간 종료와 정답이 겹침). 대결을 바꾸는 트랜잭션은 같은 순서를 지킨다(`battle.BattleRepository`의 설명). 방 만들기, 들어가기, 준비, 제출, 힌트 적기, 나가기는 언제나 아래 순서다. 대결을 끝내는 쪽(채점 결과 반영, 스케줄러의 확인, 힌트를 연 뒤의 확인, 기권)은 기본값인 비관적 락(`app.battle.finish-strategy: PESSIMISTIC`)일 때 아래 순서이고, 다른 두 방법은 2·3번 대신 잠그지 않고 읽은 뒤 쓸 때만 행을 잡는다. 채점 결과는 쓸 것이 없어 보여도 잡는다(아래 "대결을 끝내는 세 방법 (4단계)"). 4·5번은 어느 방법이든 같다(4번의 끝내기 WHERE는 비관적 락의 것이다. 조건부 UPDATE는 읽은 상태 하나로만 잡고(`status = ?`), 낙관적 락은 `version = ?`을 더한다).
 
 1. READ COMMITTED로 트랜잭션을 연다.
 2. 맨 먼저 대결 행을 잠근다(`SELECT ... FOR UPDATE`). 같은 대결을 바꾸려는 다른 트랜잭션은 여기서 줄을 선다.
@@ -264,7 +272,7 @@ WAITING ──둘 다 준비──▶ IN_PROGRESS ──시간 종료, 채점 �
 
 ### 스케줄러
 
-- `battle.BattleTicker`가 1초마다(앞 차례가 끝나고 1초 쉰 뒤) 진행 중(IN_PROGRESS, FINISHING)인 대결을 훑는다. 대결마다 따로 트랜잭션을 열고 그 대결의 행을 잠근 뒤 확인한다. 시간이 흘러서만 맞는 조건(시간 종료, 따라잡을 수 없음)은 아무 요청이 없어도 여기서 잡힌다. 채점 결과를 반영할 때와 힌트를 열 때도 같은 확인을 바로 한다. 둘 다 맞히면 스케줄러를 기다리지 않고 끝난다.
+- `battle.BattleTicker`가 1초마다(앞 차례가 끝나고 1초 쉰 뒤) 진행 중(IN_PROGRESS, FINISHING)인 대결을 훑는다. 대결마다 따로 트랜잭션을 열고 확인한다. 기본값인 비관적 락은 그 대결의 행을 잠근 뒤 확인하고, 다른 두 끝내기 방법은 잠그지 않고 읽어 쓸 것이 있을 때만 행을 잡는다(아래 "대결을 끝내는 세 방법 (4단계)"). 시간이 흘러서만 맞는 조건(시간 종료, 따라잡을 수 없음)은 아무 요청이 없어도 여기서 잡힌다. 채점 결과를 반영할 때와 힌트를 열 때도 같은 확인을 바로 한다. 둘 다 맞히면 스케줄러를 기다리지 않고 끝난다.
 - 스케줄러 스레드는 둘이다(`spring.task.scheduling.pool.size: 2`). 아웃박스 릴레이가 RabbitMQ의 확인을 기다리며 한 스레드를 몇 초 쥐고 있어도 대결 확인이 밀리지 않는다. WebSocket(STOMP)의 프레임은 이 두 스레드가 아니라 `config.WebSocketConfig`가 채널마다 따로 준 스레드 풀에서 처리한다. 브라우저에서 오는 프레임은 `clientInboundChannel-…`, 브라우저로 가는 프레임은 `clientOutboundChannel-…` 스레드이고, 풀마다 CPU 수의 2배까지 둔다(아래 함정 둘).
 - 함정 하나. Spring Boot는 TaskScheduler 빈이 하나라도 있으면 자기 스케줄러(`taskScheduler`)를 만들지 않는데, WebSocket 설정(`@EnableWebSocketMessageBroker`)이 하트비트용 TaskScheduler를 만든다. 그대로 두면 `@Scheduled`가 브로커의 스케줄러에서 돌고 `pool.size`는 아무 데도 쓰이지 않는다. 그래서 `config.SchedulingConfig`가 Boot의 빌더로 `taskScheduler`를 직접 만든다. api 로그에서 대결 확인의 스레드 이름이 `scheduling-1`, `scheduling-2`면 제대로 된 것이고, `MessageBroker-…`면 브로커의 스케줄러에서 도는 것이다(예: `[   scheduling-1] c.codingbattle.api.battle.BattleReferee  : Battle 4 is out of time; waiting for the submissions still being judged`).
 - 함정 둘. 이렇게 만든 `taskScheduler`는 AsyncTaskExecutor이기도 하다. Boot의 WebSocket 설정은 AsyncTaskExecutor 빈이 하나뿐이면 그것을 STOMP의 두 채널(브라우저에서 오는 프레임, 브라우저로 가는 프레임)의 스레드로 쓴다. 그대로 두면 모든 연결의 프레임(CONNECT, SUBSCRIBE, 하트비트, 소식)이 대결 확인, 아웃박스 릴레이와 두 스레드를 나눠 쓴다. 그러면 프레임이 몰릴 때 시간 종료가 늦어지고, 릴레이가 RabbitMQ의 확인을 기다리는 동안에는 남은 한 스레드가 모든 연결의 프레임까지 맡는다. 그래서 `config.WebSocketConfig`가 두 채널에 따로 스레드 풀을 준다. `registration.executor(...)`로 줘야 한다. Boot도 같은 메서드로 정하는데 우리 설정이 그 뒤에 불려서 이긴다. `taskExecutor()`로 주면 Boot가 정한 것에 진다. `config.SchedulingConfigTest`가 두 함정을 모두 확인한다.
@@ -275,6 +283,44 @@ WAITING ──둘 다 준비──▶ IN_PROGRESS ──시간 종료, 채점 �
 - Flyway V5가 `battles`, `battle_participants`를 만들고 `submissions.battle_id`, `problems.hint1_md`·`hint2_md`를 더한다. 열마다 뜻은 `V5__create_battles.sql`의 주석에 있다.
 - 참가자의 성적(틀린 수, 맞힌 시각, 정답 제출, 점수)은 제출에서 계산해 저장해 둔다. 힌트는 몇 개 열었는지 대신 연 시각을 남긴다. "정답을 내기 전에 연 힌트만 벌점"을 가리려면 시각이 필요하다.
 - 힌트 본문은 api가 뜰 때 문제 폴더의 `hints.md`에서 앞의 두 개를 DB로 옮겨 둔다(제목, 본문과 같은 방법). 문제 화면(GET /api/problems/{slug})에는 나오지 않고 대결에서 연 사람만 받는다.
+
+## 대결을 끝내는 세 방법 (4단계)
+
+대결을 끝내는 곳(채점 결과 반영, 1초마다 도는 확인, 힌트를 연 뒤의 확인, 기권)이 같은 대결을 한꺼번에 끝내려 할 때, 그 판단을 지키는 방법 셋을 나란히 두고 쟀다. 셋 다 마지막 쓰기는 3단계의 조건부 UPDATE라서 종료 소식은 한 번, 승자는 하나다. 다른 것은 그 UPDATE 앞의 판단(누가 이기는지, 아직 기다려야 하는지)을 지키는 법이다.
+
+| `app.battle.finish-strategy` | 방법 | 판단을 지키는 법 |
+| --- | --- | --- |
+| `PESSIMISTIC` (기본값) | 비관적 락 | 대결 행을 먼저 잠그고(`SELECT ... FOR UPDATE`) 읽고 정한다. 3단계 그대로다 |
+| `CONDITIONAL` | 조건부 UPDATE | 잠그지 않고 읽어 정하고, 쓸 것이 있으면 그 상태 변화의 조건부 UPDATE로 행을 잡은 뒤 다시 읽어 확인한다. 다르면 커밋하기 전에 고쳐 쓴다. 끝내기는 읽은 상태 그대로일 때만 잡는다. 채점 결과는 쓸 것이 없어 보여도 잡는다 |
+| `OPTIMISTIC` | 낙관적 락 | Flyway V6이 더한 `battles.version`과 함께 읽어 정하고, version이 그대로일 때만 쓴다. 채점 결과는 쓸 것이 없어 보여도 version을 쓴다. 0행이면 쉬지 않고 바로 다시 읽어 다시 정한다 |
+
+- 방 만들기, 들어가기, 준비, 제출, 힌트 적기, 나가기는 어느 방법이든 3단계처럼 대결 행을 먼저 잠근다. 제출이 대결 행을 잠근 채 들어오므로, 잠그지 않는 두 방법도 마감 직전에 받은 제출을 놓치지 않는다. 조건부 UPDATE는 행을 잡은 뒤 다시 읽어서, 낙관적 락은 제출이 올린 version으로 알아챈다.
+- 채점 결과의 트랜잭션은 쓸 것이 없어 보여도 커밋하기 전에 대결 행을 쥔다. 비관적 락은 먼저 잠그고, 조건부 UPDATE는 version만 올리는 UPDATE(`touch`)로 잡고, 낙관적 락은 version을 비교해 쓴다. 같은 대결의 결과 둘이 같은 때 와도 뒤의 것이 앞의 것의 커밋을 기다렸다가 둘 다 보고 끝내게 하려는 것이다. 처음 구현의 두 방법은 쓸 것이 없으면 잡지 않아서, 결과 둘이 서로를 채점 중으로 본 채 커밋하면 아무도 끝내지 않았고 그 틈의 기권이 낡은 성적으로 대결을 굳혔다(쓰기 치우침, ADR 0001의 "처음 구현에서 고친 것").
+- 낙관적 락을 위해 대결에 딸린 것을 바꾸는 쓰기는 모두 같은 트랜잭션에서 version을 올린다(`battle.BattleRepository`의 버전 규칙). 기본값인 비관적 락에는 필요 없지만, 테스트가 한 Spring 컨텍스트 안에서 방법을 바꿔 가며 돌기 때문에 늘 지킨다.
+- 따라잡을 수 없음이 시간이 흘러 막 맞았는데 1초마다 도는 확인이 아직 돌지 않은 틈(1초 안쪽)에 기권이 오면 방법마다 끝이 다르다. 비관적 락과 조건부 UPDATE는 기권을 받는다(FORFEIT). 낙관적 락은 규칙대로 끝내고(OPPONENT_CANNOT_WIN) 그 끝내기를 커밋한 뒤 기권을 409(`BATTLE_OVER`)로 거절한다. 둘 다 같은 일을 하나씩 한 어떤 순서의 결과다. 진 사람이 기권하면 이기는 사람은 같다. 규칙으로 이기는 사람이 기권하면 앞의 둘은 상대가 이기고, 낙관적 락은 기권한 사람이 그대로 이긴다. 이 틈에서는 방법이 승자를 가른다.
+- 방법은 위 "설정"의 `finish-strategy`로 고른다. 바꿔 띄우려면 `./gradlew :api:bootRun --args='--app.battle.finish-strategy=CONDITIONAL'`처럼 한다.
+
+### 동시성 실험
+
+```bash
+./gradlew :api:concurrencyLab
+```
+
+세 방법과 테스트에만 있는 순진한 방법 셋(확인 단계를 뺀 조건부 UPDATE, 제출이 version을 올리지 않는 낙관적 락, 채점 결과가 바꿀 것이 없어 보이면 대결 행을 잡지 않는 조건부 UPDATE)을 상황 여섯에서 돌려 표를 남긴다. 상황은 S1 동시 정답, S2 정답과 시간 종료 겹침, S3 FINISHING 처리, S4 혼합(두 사람의 기권, 정답, 확인), S5 마감 직전 제출(여기까지 판마다 요청 100개), S6 결과 둘이 겹침(확인도 기권도 없이 채점 결과 둘만)이다. 끝 상태는 같은 일을 하나씩 한 모든 순서의 결과(`SerialOracle`)와 견주고, 틀린 판, 종료 소식 중복, 누가 끝냈나(채점 결과, 기권, 확인), 판과 요청의 시간, InnoDB 행 잠금 대기, 데드락, 연결 풀 대기, 방법마다의 충돌과 고쳐 쓰기를 센다.
+
+- 결과는 `api/build/reports/concurrency-lab/results.md`(표와 틀린 판의 예)와 `rounds.csv`(판마다의 값)에 남는다. 다 돌면 터미널에 그 경로가 찍힌다.
+- 칸(방법 × 상황)마다 21판이 기본이고 2분쯤 걸린다(실험 1분 41초, Gradle을 띄우는 시간까지 1분 56초). `-Plab.rounds=99`처럼 늘린다(99판이면 실험 7분 14초, 모두 7분 30초쯤). 경우는 판 번호를 3으로 나눈 나머지로 고른다. S1~S3과 S6은 경우가 셋, S4와 S5는 둘(첫 경우가 두 배로 돈다)이라 판 수는 3의 배수가 좋다.
+- `./gradlew build`에는 들지 않는다. 몇 분 걸리고, 맞는지 확인하는 테스트가 아니라 재는 실험이라서다. 같은 판으로 맞는지 확인하는 것은 완성 조건 `BattleFinishRaceTest`가 빌드마다 한다.
+- 1초마다 도는 스케줄러를 멈추고 잰다. 세 방법 중 하나라도 틀린 판이 있으면 표를 남긴 뒤 실패한다. 순진한 방법이 틀린 판은 세기만 한다.
+
+칸마다 99판으로 잰 결과다(노트북 한 대, Testcontainers의 MySQL 8.4, 연결 풀 10개). 표는 99판 세 번 중 가장 가운데에 가까운 99c이고, 표 전체와 분석은 ADR에 있다. 처음 구현으로 잰 첫 결과는 교차 검토 뒤 고친 코드로 다시 잰 이 결과로 바꿨다(ADR의 "처음 구현에서 고친 것").
+
+- 세 방법은 한 판도 틀리지 않았다(고친 코드로 네 번 잰 것을 모두 합치면 방법마다 1,908판). 모든 판을 끝낼 때를 만든 채점 결과나 기권이 바로 끝냈고, 확인이 끝낸 판은 없었다. 확인 단계를 뺀 조건부 UPDATE와 제출이 version을 올리지 않는 낙관적 락은 마감 직전 제출(S5)에서 매번 틀렸고, 앞의 것은 혼합(S4)에서도 67% 틀렸다. 시간 안에 받은 제출을 무시한 TIME_UP이 커밋되거나, 종료 소식과 DB의 성적이 달라졌다. 예외도 데드락도 없이 조용히 틀렸다.
+- 채점 결과가 바꿀 것이 없으면 행을 잡지 않는 조건부 UPDATE(처음 구현)는 결과 둘만 겹친 S6에서 318판 중 310판을 끝내지 못하고 다음 확인에 넘겼다. 세 방법은 0판이었다. 그 틈의 기권이 낡은 성적으로 대결을 굳히는 것은 래치로 순서를 정한 테스트가 매번 보인다.
+- 비관적 락은 판마다 요청 92~99개가 대결 행 앞에 줄을 섰다. 요청 p95가 34.3~59.4ms로 조건부 UPDATE(24.0~36.0ms)의 1.2~1.8배였고, S1~S5 모두 셋 중 가장 느렸다. 그래도 요청 100개가 같은 순간에 몰린 판이 p50 34~59ms에 끝났다.
+- 조건부 UPDATE는 S1~S5 모두에서 비관적 락보다 빨랐다(요청 p95가 19~45% 짧았다). 낙관적 락은 충돌한 뒤 쉬지 않게 고치자 조건부 UPDATE와 비슷해졌다. 처음 구현은 충돌한 쪽이 대결 행을 쥔 채 쉬어서 S2와 S5에서 조건부 UPDATE보다 느렸다. MySQL은 다른 트랜잭션의 잠금을 기다렸다가 0행이 된 UPDATE의 잠금을 READ COMMITTED에서도 트랜잭션이 끝날 때까지 쥐기 때문이다(8.4.13에서 쟀다).
+
+결정: 기본값은 비관적 락으로 둔다. 셋 다 맞았고, 비관적 락이 느린 것은 한 대결에 요청 100개가 같은 순간에 몰릴 때 요청 p95로 7~23ms다. 1:1 대결에서 한 대결을 동시에 바꾸는 쪽은 몇 개뿐이다. 다른 두 방법은 지켜야 할 것(조건부 UPDATE의 확인 단계, 모든 쓰기의 version 올리기, 채점 결과의 행 잡기)이 끝내는 코드 밖으로 번지고, 빠뜨리면 순진한 방법처럼 조용히 틀린다. 처음 구현도 그중 하나(채점 결과의 행 잡기)를 빠뜨렸다. 근거와 "다시 볼 때"는 [ADR 0001](docs/adr/0001-battle-finish-concurrency.md)에 있다.
 
 ## 직접 깨뜨려 보기
 
@@ -314,14 +360,17 @@ docker compose exec mysql mysql -ubattle -pbattle battle -e "SELECT id, status, 
 - **시간이 끝날 때 워커를 꺼 두기(FINISHING).** 1분짜리 대결에서 워커를 끄고 끝나기 전에 한 탭에서 제출한다. 그 제출은 "채점 대기 중"에 머문다. 끝나는 시각이 지나면 두 탭에 "시간이 끝났어요."와 "채점 중인 제출의 결과를 기다리고 있어요."가 뜨고, api 로그에 `Battle 4 is out of time; waiting for the submissions still being judged`처럼 찍히고, DB의 상태는 `FINISHING`이다. 워커를 다시 켜면 그 제출이 채점되고 그 결과로 끝난다. 정답이었고 상대도 맞혔으면 시간 안에 낸 정답이라 BOTH_SOLVED, 아니면 TIME_UP이다.
 - **두 사람이 동시에 준비.** 두 탭에서 거의 같은 때 "준비"를 눌러도 카운트다운은 한 번만 시작한다. 대결 행의 잠금이 둘을 줄 세워서, 먼저 잠근 쪽은 상대가 아직 준비하지 않은 것을 보고 그냥 커밋하고, 뒤의 쪽은 그 커밋을 본 뒤 시작하기 때문이다. 잠금을 빼면 어떻게 되는지는 테스트로 본다. `BattleService.ready`의 `lockAsParticipant(battleId, userId)`를 잠그지 않는 읽기(`repository.find`와 `findParticipants`)로 바꾸고 `./gradlew :api:test --tests '*BattleConcurrencyTest.readyPressedByBothAtTheSameMomentStartsTheBattleOnce'`를 돌리면, 두 트랜잭션이 서로의 준비를 못 본 채 커밋해서 둘 다 준비했는데 시작하지 않는 판이 생기고 테스트가 실패한다(`Expected size: 1 but was: 0`). 조건부 UPDATE는 두 번 시작하는 것은 막아도 아무도 시작하지 않는 것은 막지 못한다.
 - **대결 중에 api를 껐다 켜기.** 두 탭 위에 "실시간 소식을 받지 못하고 있어요. 다시 연결하는 중이에요."가 뜨고, `npm run dev`의 터미널에는 `ws proxy error`가 찍힌다. 그동안 제출하면 "api 서버에 연결할 수 없어요."가 나온다. 남은 시간은 그대로 흐른다. api가 다시 뜨면 두 탭이 3초 안에 다시 연결하면서 화면을 GET으로 맞추고 안내가 사라진다. 종료 시각은 DB에 있으므로 다시 뜬 api의 스케줄러가 이어서 대결을 끝낸다.
+- **version 올리기를 하나 빼 보기(4단계).** 탭 없이 테스트로 본다. `BattleService.submit`의 `repository.bumpVersion(battleId);`를 지우고 `./gradlew :api:test --tests '*BattleFinishRaceTest'`를 돌리면 56개 중 6개가 실패한다. 완성 조건의 `OPTIMISTIC S5_SUBMIT_AT_THE_LAST_MOMENT`는 시간 안에 받은 제출이 채점 중인데 TIME_UP으로 끝났다고(`PREMATURE_FINISH`) 알리고, 마감 직전 제출을 래치로 한 가지 순서로만 만든 테스트는 `expected: FINISHING but was: FINISHED`로 실패한다. 따라잡을 수 없음이 막 맞은 틈에 진 사람의 제출과 겹친 기권은 제출이 올린 version이 없으니 기다린 뒤에도 끝내기가 1행이 되어, 시간 안에 받은 제출을 두고 OPPONENT_CANNOT_WIN으로 끝내고 기권을 `BATTLE_OVER`로 거절한다. 나머지 셋은 제출이 version을 올려야 충돌이 생기는 테스트(시도를 다 써서 그만두기, 그 틈의 기권, 기권의 `BATTLE_BUSY`)라서 함께 실패한다. 예외도 데드락도 없이 틀린 끝이 커밋된다는 것을 본다. 다 봤으면 지운 줄을 되돌린다.
 
 ## 테스트
 
 | 명령 | 하는 일 |
 | --- | --- |
-| `./gradlew build` | 전체 빌드와 테스트 364개(api 219, judge-core 102, judge-worker 28, common 15. 1분 40초쯤). Docker가 켜져 있어야 한다. Testcontainers가 MySQL과 RabbitMQ를 띄우고, 채점 테스트는 채점 이미지를 먼저 만든 뒤 진짜 컨테이너로 채점한다 |
+| `./gradlew build` | 전체 빌드와 테스트 449개(api 304, judge-core 102, judge-worker 28, common 15. 2분 15초쯤). Docker가 켜져 있어야 한다. Testcontainers가 MySQL과 RabbitMQ를 띄우고, 채점 테스트는 채점 이미지를 먼저 만든 뒤 진짜 컨테이너로 채점한다 |
 | `./gradlew :api:test --tests '*RealWorkerEndToEndTest' --rerun` | 2단계 완성 조건. 워커 jar와 채점 이미지를 만든 뒤 진짜 워커를 자식 JVM으로 띄워 채점 중에 `kill -9` 하고, 결과가 한 번만 반영되는지 본다(30초쯤). 워커의 로그는 `api/build/judge-worker-logs/`에 남는다. `--rerun`을 빼면 입력이 지난번과 같을 때 Gradle이 지난 결과를 다시 쓴다(UP-TO-DATE, 빌드 폴더를 지웠으면 빌드 캐시의 FROM-CACHE). 그러면 워커를 띄우지도 죽이지도 않고 BUILD SUCCESSFUL이 나온다 |
 | `./gradlew :api:test --tests '*BattleEndToEndTest' --rerun` | 3단계 완성 조건. 브라우저 탭 두 개가 하는 그대로, 두 사람이 HTTP로 로그인하고 받은 JWT로 STOMP에 연결해 대결 한 판(CE, WA, 힌트, 정답 둘)을 끝까지 둔다. 두 사람이 받은 소식의 순서와 JSON 모양, 점수, 승자, 끝났다는 소식이 사람마다 한 번만 오는지, 그 소식을 1초마다 도는 스케줄러가 아니라 마지막 채점 결과를 반영한 쪽이 보냈는지 본다(이것만 돌리면 Spring을 띄우는 시간까지 20초쯤). 채점은 `FakeWorker`가, 시간은 손으로 돌리는 `TestClock`이 한다 |
+| `./gradlew :api:test --tests '*BattleFinishRaceTest' --rerun` | 4단계 완성 조건(56개). 끝내기 방법 셋과 상황 여섯마다 한꺼번에 놓는 판(S1~S5는 요청 100개, S6은 채점 결과 둘)을 3판씩 돌려, 종료 소식이 한 번인지, 소식이 DB와 같은지, 끝 상태가 같은 일을 하나씩 한 어떤 순서의 결과와 같은지, 끝낼 때를 만든 채점 결과나 기권이 끝냈는지 본다. 래치로 한 가지 순서로만 일어나게 만든 판으로 순진한 방법은 매번 틀리고 세 방법은 매번 맞는 것도 본다. 마감 직전 제출, 한 사람의 결과 둘이 겹친 뒤의 기권, FINISHING의 마지막 결과 둘, 첫 잡기를 놓친 뒤 다시 하는 결과, 시계가 늦은 다른 서버의 조건부 UPDATE, 낙관적 락이 시도를 다 쓴 틈의 기권, 따라잡을 수 없음이 막 맞은 틈의 기권(진 사람이나 규칙으로 이기는 사람이 혼자 할 때와, 진 사람의 제출과 겹칠 때)이다. 요청이 대결 행을 정말 기다리는지는 InnoDB의 잠금 기다림으로 본다(이것만 돌리면 Spring을 띄우는 시간까지 30초 남짓) |
+| `./gradlew :api:concurrencyLab` | 4단계 동시성 실험. 같은 판을 방법 여섯과 상황 여섯마다 여러 번 돌려 `api/build/reports/concurrency-lab/results.md`에 표를 남긴다. `./gradlew build`에는 들지 않는다(위 "동시성 실험") |
 | `./gradlew :common:checkProblems` | `problems/` 형식 검사 |
 | `cd web && npm run build && npm run lint` | 타입 검사, 빌드, lint |
 
@@ -335,6 +384,7 @@ judge-worker/       채점 워커. RabbitMQ에서 받은 요청을 judge-core로
 common/             api, 채점 엔진, 워커가 함께 쓰는 코드. 문제 폴더 읽기, 채점 메시지와 큐 이름
 problems/           문제 5개와 _template. 형식은 problems/README.md
 web/                React + Vite 화면. 자세한 건 web/README.md
+docs/adr/           결정과 그 근거를 남긴 기록(ADR). 0001은 대결을 끝내는 방법(4단계)
 docker-compose.yml  MySQL 8.4, RabbitMQ 4, Redis 7
 ```
 
@@ -400,7 +450,7 @@ docker-compose.yml  MySQL 8.4, RabbitMQ 4, Redis 7
 | 점수 매기기 | `battle/BattleScoring.java`, 테스트의 `battle/BattleScoringTest.java` | 제출 순서대로 훑기, 채점 중인 제출에서 멈추기, CE·SYSTEM_ERROR는 벌점 없음, 정답 뒤에 연 힌트는 빼기 |
 | 끝낼지 정하기 | `battle/FinishRules.java`, 테스트의 `battle/FinishRulesTest.java` | 둘 다 맞힘이 먼저, 따라잡을 수 없음(점수가 같아도 끝, 상대가 채점 중이면 기다림), 시간 종료와 FINISHING |
 | 잠그고 바꾸기 | `battle/BattleRepository.java`, `battle/BattleService.java`, `battle/BattleController.java` | 대결 행을 먼저 잠그는 이유, READ COMMITTED, 조건부 UPDATE, 사용자 행 잠금(한 사람 한 대결), 나가기와 기권을 나눈 이유, 끝나는 시각부터는 기권도 받지 않는 이유, 숫자가 아닌 id도 404 |
-| 심판 | `battle/BattleReferee.java`, `submission/JudgeResultService.java` | 채점 결과 트랜잭션 안에서 이벤트 받기(`MANDATORY`), 예상한 상태에서는 예외를 던지지 않는 이유, 끝내기는 한 번만 |
+| 심판 | `battle/BattleReferee.java`, `submission/JudgeResultService.java`, `battle/BattleFinisher.java`, `battle/PessimisticFinisher.java` | 채점 결과 트랜잭션 안에서 이벤트 받기(`MANDATORY`), 예상한 상태에서는 예외를 던지지 않는 이유, 끝내기는 한 번만. 성적을 다시 매기고 끝낼지 정해 쓰는 일은 4단계에서 `BattleFinisher`(공통)와 `PessimisticFinisher`(3단계의 방법)로 옮겼다 |
 | 커밋한 뒤에 알리기 | `battle/BattleNotifier.java`, `battle/BattleMessage.java` | 트랜잭션 동기화로 커밋 뒤에 보내기, 한 트랜잭션의 소식은 건 순서대로, 소식의 JSON 모양 |
 | 스케줄러와 시계 | `battle/BattleTicker.java`, `config/SchedulingConfig.java`, `battle/BattleClock.java`, `config/ClockConfig.java` | 대결마다 따로 트랜잭션, WebSocket 설정이 Boot의 스케줄러를 없애는 함정, Boot가 그 스케줄러를 STOMP 채널에도 쓰는 함정, 테스트가 시계를 바꾸는 법, 밀리초 아래를 버리는 이유 |
 | WebSocket 인증 | `config/WebSocketConfig.java`, `config/StompAuthorizationInterceptor.java`, `config/SecurityConfig.java` | 핸드셰이크는 토큰 없이, CONNECT에서 JWT 확인, 구독 권한과 연결마다 구독 수 제한, SEND 막기, 같은 출처만, 보내는 순서 지키기, 채널마다 따로 둔 스레드 풀 |
@@ -408,6 +458,21 @@ docker-compose.yml  MySQL 8.4, RabbitMQ 4, Redis 7
 | 테스트 | `battle/BattleEndToEndTest.java`, `battle/BattleFlowTest.java`, `battle/BattleConcurrencyTest.java`, `battle/BattleStompTest.java`, `BattleMessages.java`, `TestClock.java` | 탭 두 개처럼 한 판 두기, 순서가 뒤바뀐 결과와 스케줄러의 시간 종료, 동시에 준비하기와 동시에 끝내기, 같은 사람이 동시에 방 만들기·들어가기, 스케줄러가 붙잡힌 채 끝나는 시각에 온 기권, 진짜 STOMP 클라이언트로 권한과 구독 수 확인, 서버가 보낸 소식과 보낸 스레드 세기 |
 | 화면 | `web/src/battle/`, `web/README.md`의 "대결 (3단계)" | 다시 연결할 때 뷰부터 받기, 뷰를 앞으로만 합치기, 서버 시계와의 차이로 남은 시간 세기 |
 
-## 다음: 4단계 (동시성 실험)
+## 4단계에서 읽어 볼 곳
 
-같은 대결을 끝내려는 일이 정말 한꺼번에 몰릴 때를 일부러 만들어 본다. 둘이 동시에 정답을 내거나, 정답과 시간 종료가 겹치거나, FINISHING에서 결과를 기다리는 동안 여러 곳이 끝내려 할 때다. 조건부 UPDATE만 쓰는 방법, 지금처럼 행을 먼저 잠그는 비관적 락, 버전 열로 하는 낙관적 락을 나란히 해 보고 견준다. 동시 요청 100번에도 종료 소식이 한 번, 승자가 한 명이면 끝이고, 비교한 결과는 ADR로 남긴다.
+경로의 `battle/…`는 `api/src/main/java/com/codingbattle/api/battle/`, 테스트는 `api/src/test/java/com/codingbattle/api/battle/`다.
+
+| 주제 | 파일 | 볼 것 |
+| --- | --- | --- |
+| 결정 | `docs/adr/0001-battle-finish-concurrency.md`, 옆 폴더 `docs/adr/0001-battle-finish-concurrency/`(표를 옮겨 온 99c 보고서와 판마다의 값) | 세 방법을 잰 표, 무엇을 지켜 주고 무엇을 요구하는지, 기본값을 비관적 락으로 둔 이유, 교차 검토가 처음 구현에서 찾은 것과 고친 것, 다시 볼 때 |
+| 방법 고르기 | `battle/FinishStrategy.java`, `battle/BattleFinishers.java`, `battle/BattleFinisher.java` | 임계 구역이 어디인지(채점 결과, 스케줄러, 힌트 뒤 확인, 기권), 어느 방법이든 지키는 것(조건부 UPDATE, 잠금 순서, 커밋 뒤 소식), 채점 결과는 쓸 것이 없어 보여도 대결 행을 쥐는 까닭(`reviewResult`, 쓰기 치우침)과 확인은 그러지 않아도 되는 까닭(`review`), 한 컨텍스트 안에서 방법을 바꾸는 법 |
+| 비관적 락 | `battle/PessimisticFinisher.java` | 잠그고 정한다. 확인 단계가 없는 이유와 그 대가(기다리는 동안 DB 연결을 쥔다) |
+| 조건부 UPDATE | `battle/ConditionalFinisher.java` | 잠그지 않고 정하고, 상태 변화의 조건부 UPDATE로 잡고, 잡은 뒤 다시 읽어 확인하기. 마감 직전 제출 때문에 확인이 필요한 이유, 끝내기를 읽은 상태로만 잡는 까닭, 잡은 끝내기를 커밋 전에 잠금을 쥔 채 고쳐 쓰는 법, 채점 결과가 바꿀 것이 없어도 행을 잡는 까닭, 기권이 성적을 다시 매기지 않아도 되는 까닭 |
+| 낙관적 락 | `battle/OptimisticFinisher.java`, `battle/FinishedBeforeForfeitException.java`, `battle/BattleRepository.java`의 버전 규칙, `api/src/main/resources/db/migration/V6__add_battle_version.sql` | version 비교, 충돌하면 쉬지 않고 바로 다시 하는 까닭, 채점 결과는 바꿀 것이 없어도 version을 쓰기, 시도를 다 쓰면 예외 없이 그만두기와 기권의 `BATTLE_BUSY`, 규칙이 이미 끝내는 대결의 기권은 그 끝내기를 쓰고 커밋한 뒤 거절하기(롤백하지 않는 예외), 대결에 딸린 것을 바꾸는 쪽이 모두 version을 올려야 하는 이유 |
+| 스케줄러 멈추기와 센 값 | `battle/BattleTicker.java`, `battle/FinishStats.java` | 테스트와 실험이 1초마다 도는 확인을 멈추는 법, 방법마다 센 충돌·다시 시도·고침 |
+| 테스트 | `FinishRace.java`, `BattleFinishRaceTest.java`, `SerialOracle.java`, `NaiveFinishers.java` | 요청 100개를 장벽 하나로 놓기, 직렬 순서의 결과를 모두 모으는 정답지, 누가 끝냈는지를 소식을 보낸 스레드로 가리기, 확인 단계나 version 올리기나 채점 결과의 행 잡기를 빼면 틀리는 것을 래치로 매번 보이기, 요청이 대결 행을 정말 기다리는지 InnoDB의 잠금 기다림(`performance_schema.data_lock_waits`)으로 보기 |
+| 실험 | `ConcurrencyLab.java`, `api/build.gradle`의 `concurrencyLab` | 태그로 `test`에서 빼기, 방법을 섞은 순서로 돌리기, InnoDB 잠금 수와 연결 풀 대기 재기, 누가 끝냈나 세기 |
+
+## 다음: 골라서 할 것
+
+4단계로 설계 문서의 단계 표를 다 했다. 이제 설계 문서의 "그다음에 골라서 할 것"(랜덤 매칭, 서버 2대, 모니터링, 부하 테스트, 지연 메시지, 웜 컨테이너)에서 골라 한다. 서버 2대나 지연 메시지를 하게 되면 ADR 0001의 "다시 볼 때"를 먼저 읽는다.
