@@ -89,3 +89,14 @@ app:
     hint-penalties: [3m, 7m]
     # 진행 중인 대결을 훑어 시간 종료와 조기 종료를 확인하는 간격. 앞 차례가 끝나고 이만큼 쉰 뒤 다시 돈다.
     tick-interval: 1s
+    # 대결을 끝내는 임계 구역(채점 결과 반영, 위의 확인, 힌트를 연 뒤의 확인, 기권)을 지키는 방법(battle.FinishStrategy).
+    # 4단계에서 셋을 나란히 두고 견준다. 어느 것이든 끝내기는 조건부 UPDATE라 종료 소식은 한 번, 승자는 하나다.
+    #   PESSIMISTIC: 대결 행을 먼저 잠그고(SELECT ... FOR UPDATE) 읽고 정한다. 3단계의 방법이다.
+    #   CONDITIONAL: 잠그지 않고 읽어 정하고, 쓸 것이 있을 때(채점 결과는 늘) 그 상태 변화의 조건부 UPDATE로 행을 잡은 뒤 다시
+    #                읽어 확인한다.
+    #   OPTIMISTIC: 대결을 version과 함께 읽어 정하고, version이 그대로일 때만 쓴다(채점 결과는 늘 쓴다). 0행이면 쉬지 않고
+    #               바로 다시 읽고 다시 정한다.
+    finish-strategy: PESSIMISTIC
+    # OPTIMISTIC이 한 번 확인할 때 쓰기를 해 보는 최대 횟수(1 이상). 다 쓰면 예외 없이 그만두고 위의 확인이 다음 차례에 다시 본다.
+    # 기권이 다 쓰면 409(BATTLE_BUSY)로 답한다.
+    optimistic-max-attempts: 5

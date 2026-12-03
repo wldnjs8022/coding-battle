@@ -33,6 +33,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.FileSystemUtils;
@@ -45,6 +47,10 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>FakeWorker는 결과를 정해 둘 수 있고(willFinish), 채점을 붙잡아 결과가 늦게 오게 할 수 있다(holdBeforeDone). 그래서
  * "먼저 낸 제출의 결과가 나중에 온다" 같은 순서를 마음대로 만든다. 시각은 모두 대결 시작 시각에서 흐른 초로 적는다.
+ *
+ * <p>결과를 반영하며 성적을 적고 끝내는 길(채점 결과, 힌트를 연 뒤의 확인)이 끝내기 방법(app.battle.finish-strategy)마다 다르므로,
+ * 그 길을 지나는 테스트는 세 방법 모두로 돌린다. 1초마다 도는 스케줄러를 몇 초씩 지켜보는 테스트는 기본값(비관적 락)으로만
+ * 돌린다. 스케줄러가 하는 확인은 BattleFinishRaceTest가 방법마다 천 번 넘게 부른다.
  */
 @IntegrationTest
 class BattleFlowTest {
@@ -76,6 +82,9 @@ class BattleFlowTest {
     @Autowired
     ProblemSyncService problemSyncService;
 
+    @Autowired
+    BattleFinishers finishers;
+
     private BattleClient client;
     private Player host;
     private Player guest;
@@ -93,10 +102,13 @@ class BattleFlowTest {
     @AfterEach
     void releaseHeldJudging() {
         holds.forEach(CountDownLatch::countDown);
+        finishers.useConfigured();
     }
 
-    @Test
-    void anEarlierWrongAnswerJudgedAfterALaterAcceptedOneStillCountsAndTheLowerScoreWins() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void anEarlierWrongAnswerJudgedAfterALaterAcceptedOneStillCountsAndTheLowerScoreWins(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         long battleId = client.startAndSkipCountdown(host, guest, SLUG);
 
         // 10초: host의 1번은 WA인데 채점이 늦게 끝난다.
@@ -146,8 +158,10 @@ class BattleFlowTest {
         });
     }
 
-    @Test
-    void anEarlierAcceptedAnswerJudgedLateCountsAndEndsTheBattleOnceTheOpponentCannotWin() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void anEarlierAcceptedAnswerJudgedLateCountsAndEndsTheBattleOnceTheOpponentCannotWin(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         long battleId = client.startAndSkipCountdown(host, guest, SLUG);
 
         at(battleId, 10);
@@ -219,8 +233,10 @@ class BattleFlowTest {
         assertFinishedByTheResult(battleId);
     }
 
-    @Test
-    void hintsCountOnlyIfOpenedBeforeTheAcceptedSubmissionAndCanEndTheBattle() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void hintsCountOnlyIfOpenedBeforeTheAcceptedSubmissionAndCanEndTheBattle(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         List<String> hints = new ProblemLoader().load(FIXTURE.resolve(SLUG)).hints();
         long battleId = client.startAndSkipCountdown(host, guest, SLUG);
 
@@ -310,8 +326,10 @@ class BattleFlowTest {
         }
     }
 
-    @Test
-    void timeUpWaitsForThePendingResultAndThenFinishes() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void timeUpWaitsForThePendingResultAndThenFinishes(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         long battleId = client.startAndSkipCountdown(host, guest, SLUG);
 
         // 29분 59초: guest가 정답을 낸다. 채점은 시간이 끝난 뒤에 끝난다.
@@ -400,8 +418,10 @@ class BattleFlowTest {
                 assertThat(submission).containsOnlyKeys("id", "submittedAt", "status", "verdict").containsEntry("verdict", "WA"));
     }
 
-    @Test
-    void aResultArrivingAfterTheBattleEndedIsReportedButChangesNothing() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void aResultArrivingAfterTheBattleEndedIsReportedButChangesNothing(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         long battleId = client.startAndSkipCountdown(host, guest, SLUG);
         at(battleId, 5);
         String right = FakeWorker.uniqueCode("right-after-forfeit");
@@ -424,8 +444,8 @@ class BattleFlowTest {
     /**
      * 종료 소식(BATTLE_FINISHED)이 한 번 나갔고, 1초마다 도는 스케줄러가 아니라 채점 결과를 반영한 쪽이 보냈는지 본다.
      * 이 테스트들의 "결과를 반영하면서 바로 끝낸다"를 확인하는 것이다. 화면을 기다리는 것만으로는 확인되지 않는다. 결과를
-     * 반영하는 쪽이 끝내지 않아도 1초 안에 스케줄러가 같은 이유로 끝내기 때문이다. 결과를 반영하는 트랜잭션은 대결 행을 잠근
-     * 채 끝내므로 스케줄러는 그 결과를 커밋 전에 볼 수 없다. 그래서 스케줄러가 먼저 끝내는 일은 없다.
+     * 반영하는 쪽이 끝내지 않아도 1초 안에 스케줄러가 같은 이유로 끝내기 때문이다. 결과(DONE)와 끝내기는 한 트랜잭션에서
+     * 함께 커밋되므로 스케줄러는 그 결과를 커밋 전에 볼 수 없다. 그래서 어느 끝내기 방법이든 스케줄러가 먼저 끝내는 일은 없다.
      */
     private void assertFinishedByTheResult(long battleId) {
         // 상태는 커밋되자마자 GET으로 보이지만 소식은 커밋된 뒤에 나가므로 잠깐 기다린다.

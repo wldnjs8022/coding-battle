@@ -40,10 +40,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,6 +55,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 같은 대결이나 같은 사람의 참여를 여러 곳이 동시에 바꾸려 할 때의 약속을 확인한다. 대결 행(방을 만들고 들어갈 때는 사용자
  * 행)을 먼저 잠가 줄을 세우고(READ COMMITTED), 끝내기는 조건부 UPDATE로 한 번만 한다. 소식은 커밋된 뒤에만 나간다.
+ *
+ * <p>끝내기가 걸린 테스트는 끝내기 방법(app.battle.finish-strategy) 셋 모두로 돌린다. 방법마다 요청 100개를 한꺼번에 놓는
+ * 4단계의 완성 조건은 BattleFinishRaceTest가 본다.
  */
 @IntegrationTest
 class BattleConcurrencyTest {
@@ -108,6 +112,12 @@ class BattleConcurrencyTest {
     @Autowired
     PlatformTransactionManager transactionManager;
 
+    @Autowired
+    BattleFinishers finishers;
+
+    @Autowired
+    BattleTicker ticker;
+
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private BattleClient client;
@@ -119,6 +129,8 @@ class BattleConcurrencyTest {
 
     @AfterEach
     void stopThreads() throws InterruptedException {
+        finishers.useConfigured();
+        ticker.resume();
         executor.shutdownNow();
         assertThat(executor.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
     }
@@ -186,31 +198,21 @@ class BattleConcurrencyTest {
      * 거절한다(BATTLE_OVER). 결과는 종료 규칙대로 스케줄러가 정한다. 그러지 않으면 같은 기권이 스케줄러보다 먼저 잠금을
      * 얻으면 기권승이 되고, 늦으면 시간 종료가 된다.
      *
-     * <p>스케줄러를 붙잡아 두려고, 먼저 시작한(id가 더 작은) 다른 대결의 행을 테스트가 잠가 둔다. 스케줄러는 진행 중인 대결을
-     * id 순서로 하나씩 잠가 확인하므로 그 잠금 앞에서 기다리고, 그동안 이 대결에는 오지 못한다.
+     * <p>스케줄러를 붙잡아 두려고 1초마다 도는 확인을 잠시 멈춘다(BattleTicker#pause). 끝내기 방법마다 본다. 잠그지 않는
+     * 방법도 기권은 같은 규칙(IN_PROGRESS이고 종료 시각 전)으로 받는다.
      */
-    @Test
-    void aForfeitAtTheEndTimeIsRefusedAndTheTimeRuleDecides() throws Exception {
-        long blocker = client.startAndSkipCountdown(client.newPlayer("blocker"), client.newPlayer("blocker"), SLUG);
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void aForfeitAtTheEndTimeIsRefusedAndTheTimeRuleDecides(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         Player host = client.newPlayer("host");
         Player guest = client.newPlayer("guest");
         long battleId = client.startAndSkipCountdown(host, guest, SLUG);
         Instant endsAt = Instant.parse((String) client.viewOk(host, battleId).get("endsAt"));
 
-        AtomicLong holderConnection = new AtomicLong();
-        CountDownLatch locked = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        Future<?> holder = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            holderConnection.set(jdbcTemplate.queryForObject("SELECT CONNECTION_ID()", Long.class));
-            jdbcTemplate.queryForObject("SELECT id FROM battles WHERE id = ? FOR UPDATE", Long.class, blocker);
-            locked.countDown();
-            awaitLatch(release);
-        }));
+        ticker.pause();
         try {
-            assertThat(locked.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS)).isTrue();
-            awaitSchedulerWaitingForTheLockOf(blocker, holderConnection.get());
-
-            // 종료 시각 정각. 스케줄러는 붙잡혀 있어서 이 대결은 아직 IN_PROGRESS다.
+            // 종료 시각 정각. 스케줄러는 멈춰 있어서 이 대결은 아직 IN_PROGRESS다.
             clock.advanceTo(endsAt);
             assertThat(client.viewOk(host, battleId)).containsEntry("status", "IN_PROGRESS");
             client.forfeit(host, battleId)
@@ -220,11 +222,10 @@ class BattleConcurrencyTest {
             assertThat(client.viewOk(host, battleId)).containsEntry("status", "IN_PROGRESS");
             assertThat(messages.toBattle(battleId, "BATTLE_FINISHED")).isEmpty();
         } finally {
-            release.countDown();
-            holder.get(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            ticker.resume();
         }
 
-        // 스케줄러가 풀려나면 종료 규칙대로 끝낸다. 아무도 맞히지 못했으니 시간 종료, 무승부다.
+        // 스케줄러가 다시 돌면 종료 규칙대로 끝낸다. 아무도 맞히지 못했으니 시간 종료, 무승부다.
         Map<String, Object> finished = client.awaitStatus(host, battleId, "FINISHED");
         assertThat(map(finished, "result")).containsEntry("finishReason", "TIME_UP").containsEntry("winnerUserId", null);
         await().atMost(TIMEOUT).until(() -> !messages.toBattle(battleId, "BATTLE_FINISHED").isEmpty());
@@ -232,8 +233,10 @@ class BattleConcurrencyTest {
                 .satisfies(message -> assertThat(message).containsEntry("finishReason", "TIME_UP"));
     }
 
-    @Test
-    void finishersRacingForTheSameBattleFinishItExactlyOnce() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void finishersRacingForTheSameBattleFinishItExactlyOnce(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         for (int round = 0; round < 3; round++) {
             raceToFinishOneBattle();
         }
@@ -241,7 +244,8 @@ class BattleConcurrencyTest {
 
     /**
      * 둘 다 맞힌 대결을 심판 여러 개(스케줄러가 부르는 확인)와 기권 요청이 동시에 끝내려 한다. 테스트가 대결 행을 먼저
-     * 잠가 두어 모두 잠금 앞에 줄을 서게 한 뒤 한꺼번에 놓는다. 1초마다 도는 진짜 스케줄러도 끼어든다.
+     * 잠가 두어 모두 그 잠금 앞에 줄을 서게 한 뒤 한꺼번에 놓는다. 비관적 락은 잠그려다, 다른 방법은 잠그지 않고 읽고 정한 뒤
+     * 쓰려다 줄을 선다. 1초마다 도는 진짜 스케줄러도 끼어든다.
      */
     private void raceToFinishOneBattle() throws Exception {
         Player host = client.newPlayer("host");
@@ -393,18 +397,6 @@ class BattleConcurrencyTest {
                 JOIN battles b ON b.id = p.battle_id
                 WHERE p.user_id = ? AND b.status IN ('WAITING', 'IN_PROGRESS', 'FINISHING')""", Long.class, player.id());
         assertThat(active).isEqualTo(1);
-    }
-
-    /**
-     * 1초마다 도는 스케줄러가 battleId의 행 잠금을 기다리기 시작할 때까지 기다린다. 같은 DB 계정의 연결은 SHOW PROCESSLIST로
-     * 볼 수 있어서, 테스트가 잠금을 쥔 연결(holderConnection) 말고 그 행을 잠그려는 문장이 실행 중인지 본다. 이 테스트에서 그
-     * 대결을 잠그려는 것은 스케줄러뿐이다.
-     */
-    private void awaitSchedulerWaitingForTheLockOf(long battleId, long holderConnection) {
-        String lockStatement = "FROM battles WHERE id = " + battleId + " FOR UPDATE";
-        await().atMost(TIMEOUT).until(() -> jdbcTemplate.queryForList("SHOW FULL PROCESSLIST").stream()
-                .anyMatch(row -> ((Number) row.get("Id")).longValue() != holderConnection
-                        && row.get("Info") instanceof String statement && statement.contains(lockStatement)));
     }
 
     /** 채점 중인 대결 제출을 아웃박스 없이 DB에 바로 넣는다. */

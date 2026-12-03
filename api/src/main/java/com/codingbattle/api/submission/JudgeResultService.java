@@ -15,11 +15,12 @@ import org.springframework.transaction.annotation.Transactional;
  * 채점 요청은 {@link JudgeRequestDeadLetterListener}가 큐에서 받아 여기로 넘긴다.
  *
  * <p>두 메서드의 트랜잭션은 격리 수준을 READ COMMITTED로 연다. 결과를 반영하면서 낸 {@link SubmissionJudgedEvent}를 대결
- * 쪽(battle.BattleReferee)이 같은 트랜잭션 안에서 받아, 대결 행을 잠그고 그 대결의 제출을 모두 다시 읽어 점수를 매기기
- * 때문이다. MySQL의 기본값인 REPEATABLE READ에서는 트랜잭션에서 처음 읽은 때의 스냅숏이 끝까지 보인다. 그러면 잠금을
- * 기다리는 사이 다른 트랜잭션이 커밋한 제출 결과를 보지 못하고 옛 모습으로 점수를 매길 수 있다. READ COMMITTED에서는
- * 문장마다 그때까지 커밋된 것을 보므로, 잠금을 얻은 뒤의 읽기가 그 전에 커밋된 결과를 모두 본다. 연습 제출만 다룰 때도
- * 이 수준으로 충분하다(조건부 UPDATE는 격리 수준과 상관없이 커밋된 최신 행을 잠그고 비교한다).
+ * 쪽(battle.BattleReferee)이 같은 트랜잭션 안에서 받아, 대결 행을 잠그고(기본값인 비관적 락. 다른 끝내기 방법은 정한 뒤 행을
+ * 잡는데, 채점 결과는 쓸 것이 없어 보여도 잡는다) 그 대결의 제출을 모두 다시 읽어 점수를 매기기 때문이다. MySQL의 기본값인
+ * REPEATABLE READ에서는 트랜잭션에서 처음 읽은 때의 스냅숏이 끝까지 보인다. 그러면 잠금을 기다리는 사이 다른 트랜잭션이
+ * 커밋한 제출 결과를 보지 못하고 옛 모습으로 점수를 매길 수 있다. READ COMMITTED에서는 문장마다 그때까지 커밋된 것을 보므로,
+ * 잠금을 얻은 뒤의 읽기가 그 전에 커밋된 결과를 모두 본다. 연습 제출만 다룰 때도 이 수준으로 충분하다(조건부 UPDATE는 격리
+ * 수준과 상관없이 커밋된 최신 행을 잠그고 비교한다).
  */
 @Service
 public class JudgeResultService {

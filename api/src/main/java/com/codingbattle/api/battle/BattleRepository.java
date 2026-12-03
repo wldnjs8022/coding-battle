@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
 /**
  * 대결 테이블(battles, battle_participants)과 대결 제출을 읽고 쓰는 SQL. 엔티티 없이 SQL을 그대로 쓴다.
  *
- * <p>잠금과 상태 바꾸기의 약속(대결을 바꾸는 트랜잭션은 모두 이렇게 한다):
+ * <p>잠금과 상태 바꾸기의 약속. 방 만들기, 들어가기, 준비, 제출, 힌트 적기, 나가기는 모두 이렇게 한다(3단계 그대로).
  * <ol>
  *   <li>트랜잭션을 READ COMMITTED로 연다.</li>
  *   <li>맨 먼저 대결 행을 잠근다({@link #lock}, SELECT ... FOR UPDATE). 같은 대결을 바꾸려는 다른 트랜잭션은 여기서
@@ -32,6 +32,27 @@ import org.springframework.stereotype.Repository;
  *       1행을 바꾼 쪽만 소식을 보낸다.</li>
  * </ol>
  *
+ * <p>대결을 끝내는 쪽(채점 결과, 1초마다 도는 확인, 힌트를 연 뒤의 확인, 기권)은 4단계부터 세 방법 중 하나로 한다
+ * ({@link FinishStrategy}, {@link BattleFinisher}). 비관적 락은 위의 약속 그대로이고, 조건부 UPDATE와 낙관적 락은 잠그지 않고
+ * 읽어 정한 뒤 쓸 때 행을 잡는다. 채점 결과는 쓸 것이 없어 보여도 잡는다. 어느 방법이든 끝내기와 FINISHING으로 바꾸기는 위의
+ * 조건부 UPDATE(상태 조건)로 하고, 조건부 UPDATE는 끝내기의 상태 조건을 읽은 상태 하나로 좁히고({@link #finishFrom}), 낙관적
+ * 락은 version 조건을 더한다. 그래서 어느 방법이든 같은 대결을 두 번 끝내지 못한다.
+ *
+ * <p>버전 규칙(V6의 version 열). 낙관적 락은 "읽은 version 그대로일 때만 쓴다"로 그사이의 변화를 알아챈다. 그래서
+ * <ul>
+ *   <li>대결 행을 바꾸는 문장은 모두 같은 문장에서 version을 1 올린다.</li>
+ *   <li>대결 제출을 넣거나 힌트를 적거나 참가자의 성적을 고쳐 적는 트랜잭션은 같은 트랜잭션에서 {@link #bumpVersion}으로
+ *       올린다(조건부 UPDATE나 버전 비교로 대결 행을 바꾸는 트랜잭션은 그 문장이 이미 올렸다).</li>
+ *   <li>채점 결과의 트랜잭션은 바꿀 것이 없어 보여도 커밋하기 전에 대결 행을 쥔다. 비관적 락은 먼저 잠그고, 조건부 UPDATE는
+ *       {@link #touch}로 잡고, 낙관적 락은 version을 비교해 올린다(BattleFinisher#reviewResult).</li>
+ * </ul>
+ * 올리지 않으면 위험한 것은 종료 시각 전에 들어온 새 제출(채점 중)이다. 못 본 채 정하면 "채점 중인 제출이 없다"며 시간
+ * 종료(TIME_UP)로 끝낸다. 제출의 채점이 끝나는 것(submissions가 DONE이 되는 것)은 그 문장으로는 version을 올리지 않는다. 대신
+ * 위의 셋째 줄이 지킨다. "못 본 쪽은 그 제출을 채점 중으로 보고 끝내기를 미룰 뿐"이라고 여기면 틀린다. 같은 대결의 채점 결과
+ * 둘이 서로를 채점 중으로 본 채 행을 쥐지 않고 둘 다 커밋하면, 둘 다 반영됐는데 아무도 끝내지 않는다(다음 확인까지). 그 틈에
+ * 온 기권은 낡은 성적으로 대결을 굳힌다. 힌트는 연 사람이 받을 수 있는 가장 좋은 점수를 올리기만 하고, 힌트를 적은 트랜잭션이
+ * 행을 쥔 채 바로 확인한다. 그래도 규칙을 하나로 두려고 올린다.
+ *
  * <p>DB의 DATETIME에는 UTC로 저장한다(application.yml의 connectionTimeZone). 읽을 때도 UTC로 보고 Instant로 바꾼다.
  */
 @Repository
@@ -39,7 +60,7 @@ public class BattleRepository {
 
     private static final String BATTLE_COLUMNS = """
             id, invite_code, problem_id, status, created_at, starts_at, ends_at, finished_at, winner_user_id,
-            finish_reason""";
+            finish_reason, version""";
 
     private final JdbcClient jdbcClient;
 
@@ -63,7 +84,10 @@ public class BattleRepository {
                 .optional();
     }
 
-    /** 잠그지 않고 읽는다. 읽기만 하는 조회(GET)에서 쓴다. */
+    /**
+     * 잠그지 않고 읽는다. 읽기만 하는 조회(GET)와, 잠그지 않고 읽은 뒤 쓸 때만 행을 잡는 끝내기 방법(조건부 UPDATE, 낙관적 락)이
+     * 쓴다. 다른 트랜잭션이 이 행을 잠가 두었어도 기다리지 않고 마지막으로 커밋된 값을 읽는다.
+     */
     public Optional<Battle> find(long battleId) {
         return jdbcClient.sql("SELECT " + BATTLE_COLUMNS + " FROM battles WHERE id = :id")
                 .param("id", battleId)
@@ -171,7 +195,8 @@ public class BattleRepository {
     /** WAITING이면 시작 시각과 종료 시각을 정하고 IN_PROGRESS로 바꾼다. 바꾼 행 수를 돌려준다. */
     public int start(long battleId, Instant startsAt, Instant endsAt) {
         return jdbcClient.sql("""
-                        UPDATE battles SET status = 'IN_PROGRESS', starts_at = :startsAt, ends_at = :endsAt
+                        UPDATE battles
+                        SET status = 'IN_PROGRESS', starts_at = :startsAt, ends_at = :endsAt, version = version + 1
                         WHERE id = :id AND status = 'WAITING'""")
                 .param("startsAt", startsAt)
                 .param("endsAt", endsAt)
@@ -181,21 +206,35 @@ public class BattleRepository {
 
     /** IN_PROGRESS면 FINISHING으로 바꾼다(시간은 끝났고 채점 중인 제출을 기다린다). 바꾼 행 수를 돌려준다. */
     public int startFinishing(long battleId) {
-        return jdbcClient.sql("UPDATE battles SET status = 'FINISHING' WHERE id = :id AND status = 'IN_PROGRESS'")
+        return jdbcClient.sql("""
+                        UPDATE battles SET status = 'FINISHING', version = version + 1
+                        WHERE id = :id AND status = 'IN_PROGRESS'""")
                 .param("id", battleId)
+                .update();
+    }
+
+    /** {@link #startFinishing}과 같은데 version이 읽은 값 그대로일 때만 바꾼다(낙관적 락). */
+    public int startFinishing(long battleId, long expectedVersion) {
+        return jdbcClient.sql("""
+                        UPDATE battles SET status = 'FINISHING', version = version + 1
+                        WHERE id = :id AND status = 'IN_PROGRESS' AND version = :version""")
+                .param("id", battleId)
+                .param("version", expectedVersion)
                 .update();
     }
 
     /**
      * 진행 중(IN_PROGRESS, FINISHING)이면 FINISHED로 바꾸고 승자와 이유를 적는다. 바꾼 행 수를 돌려준다. 1행을 바꾼
-     * 트랜잭션만 승자를 알리고 종료 소식을 보낸다. 이미 끝난 대결이면 0행이라 두 번 끝나지 않는다.
+     * 트랜잭션만 승자를 알리고 종료 소식을 보낸다. 이미 끝난 대결이면 0행이라 두 번 끝나지 않는다. 대결 행을 쥔 채 끝내는
+     * 쪽(비관적 락, 조건부 UPDATE의 확인 뒤)이 쓴다. 조건부 UPDATE가 잠그지 않고 정한 끝내기를 잡을 때는 {@link #finishFrom}이다.
      *
      * @param winnerUserId 이긴 사람. 무승부면 null
      */
     public int finish(long battleId, @Nullable Long winnerUserId, FinishReason reason, Instant finishedAt) {
         return jdbcClient.sql("""
                         UPDATE battles
-                        SET status = 'FINISHED', winner_user_id = :winner, finish_reason = :reason, finished_at = :finishedAt
+                        SET status = 'FINISHED', winner_user_id = :winner, finish_reason = :reason, finished_at = :finishedAt,
+                            version = version + 1
                         WHERE id = :id AND status IN ('IN_PROGRESS', 'FINISHING')""")
                 .param("winner", winnerUserId)
                 .param("reason", reason.name())
@@ -204,10 +243,149 @@ public class BattleRepository {
                 .update();
     }
 
+    /**
+     * {@link #finish}와 같은데 상태가 expectedStatus 그대로일 때만 바꾼다. 조건부 UPDATE가 잠그지 않고 읽어 정한 끝내기를
+     * 잡을 때만 쓴다. 1행이면 잡기 전의 상태가 판정에 쓴 상태(읽은 상태)와 같았다는 증거라서, 잡은 뒤의 확인이 그 상태에서
+     * 다시 정할 수 있다. 그사이 누가 상태를 바꿨으면(예: 다른 확인이 FINISHING으로 바꿨다) 0행이다. 바꾼 행 수를 돌려준다.
+     *
+     * @param expectedStatus 판정할 때 읽은 상태. IN_PROGRESS나 FINISHING이다
+     * @param winnerUserId   이긴 사람. 무승부면 null
+     */
+    public int finishFrom(long battleId, BattleStatus expectedStatus, @Nullable Long winnerUserId, FinishReason reason,
+            Instant finishedAt) {
+        if (!expectedStatus.isRunning()) {
+            throw new IllegalArgumentException("Only a running battle can be finished, not one that is " + expectedStatus);
+        }
+        return jdbcClient.sql("""
+                        UPDATE battles
+                        SET status = 'FINISHED', winner_user_id = :winner, finish_reason = :reason, finished_at = :finishedAt,
+                            version = version + 1
+                        WHERE id = :id AND status = :expectedStatus""")
+                .param("winner", winnerUserId)
+                .param("reason", reason.name())
+                .param("finishedAt", finishedAt)
+                .param("id", battleId)
+                .param("expectedStatus", expectedStatus.name())
+                .update();
+    }
+
+    /** {@link #finish}와 같은데 version이 읽은 값 그대로일 때만 바꾼다(낙관적 락). 상태 조건도 그대로 둔다. */
+    public int finish(long battleId, @Nullable Long winnerUserId, FinishReason reason, Instant finishedAt,
+            long expectedVersion) {
+        return jdbcClient.sql("""
+                        UPDATE battles
+                        SET status = 'FINISHED', winner_user_id = :winner, finish_reason = :reason, finished_at = :finishedAt,
+                            version = version + 1
+                        WHERE id = :id AND status IN ('IN_PROGRESS', 'FINISHING') AND version = :version""")
+                .param("winner", winnerUserId)
+                .param("reason", reason.name())
+                .param("finishedAt", finishedAt)
+                .param("id", battleId)
+                .param("version", expectedVersion)
+                .update();
+    }
+
+    /**
+     * 기권으로 끝낸다. 진행 중(IN_PROGRESS)이고 종료 시각 전일 때만 바꾼다. 바꾼 행 수를 돌려준다. 기권을 받는 조건(카운트다운
+     * 포함 진행 중, 종료 시각 전)을 WHERE에 그대로 넣어서, 잠그지 않고 읽은 뒤 이 문장으로 바로 행을 잡아도(조건부 UPDATE)
+     * 받지 말아야 할 기권은 0행이 된다.
+     */
+    public int forfeit(long battleId, @Nullable Long winnerUserId, Instant now) {
+        return jdbcClient.sql("""
+                        UPDATE battles
+                        SET status = 'FINISHED', winner_user_id = :winner, finish_reason = 'FORFEIT', finished_at = :now,
+                            version = version + 1
+                        WHERE id = :id AND status = 'IN_PROGRESS' AND ends_at > :now""")
+                .param("winner", winnerUserId)
+                .param("now", now)
+                .param("id", battleId)
+                .update();
+    }
+
+    /** {@link #forfeit}과 같은데 version이 읽은 값 그대로일 때만 바꾼다(낙관적 락). */
+    public int forfeit(long battleId, @Nullable Long winnerUserId, Instant now, long expectedVersion) {
+        return jdbcClient.sql("""
+                        UPDATE battles
+                        SET status = 'FINISHED', winner_user_id = :winner, finish_reason = 'FORFEIT', finished_at = :now,
+                            version = version + 1
+                        WHERE id = :id AND status = 'IN_PROGRESS' AND ends_at > :now AND version = :version""")
+                .param("winner", winnerUserId)
+                .param("now", now)
+                .param("id", battleId)
+                .param("version", expectedVersion)
+                .update();
+    }
+
+    /**
+     * 진행 중(IN_PROGRESS, FINISHING)인 대결의 version만 올린다. 상태는 그대로다. 바꾼 행 수를 돌려준다.
+     *
+     * <p>조건부 UPDATE 방법이 참가자의 성적만 고쳐 적을 때, 그리고 채점 결과의 트랜잭션이 바꿀 것이 없어 보일 때 대결 행을 잡는
+     * 데 쓴다. 1행이면 이 트랜잭션이 대결 행의 잠금을 쥐어, 같은 대결에 제출하거나 힌트를 여는 트랜잭션(대결 행을 먼저 잠근다)과
+     * 같은 대결의 다른 채점 결과와 줄을 선다. 끝난 대결이면 0행이라 끝난 대결의 성적을 고쳐 쓰지 않는다.
+     */
+    public int touch(long battleId) {
+        return jdbcClient.sql("""
+                        UPDATE battles SET version = version + 1
+                        WHERE id = :id AND status IN ('IN_PROGRESS', 'FINISHING')""")
+                .param("id", battleId)
+                .update();
+    }
+
+    /**
+     * {@link #touch}와 같은데 version이 읽은 값 그대로일 때만 올린다. 낙관적 락이 성적만 고쳐 적을 때와, 채점 결과가 바꿀 것이
+     * 없을 때 쓴다.
+     */
+    public int touch(long battleId, long expectedVersion) {
+        return jdbcClient.sql("""
+                        UPDATE battles SET version = version + 1
+                        WHERE id = :id AND status IN ('IN_PROGRESS', 'FINISHING') AND version = :version""")
+                .param("id", battleId)
+                .param("version", expectedVersion)
+                .update();
+    }
+
+    /**
+     * version을 1 올린다(버전 규칙). 대결 행을 이미 잠근 트랜잭션이 제출을 넣거나 힌트나 성적을 적은 뒤 부른다. 바꾼 행 수를
+     * 돌려준다.
+     */
+    public int bumpVersion(long battleId) {
+        return jdbcClient.sql("UPDATE battles SET version = version + 1 WHERE id = :id")
+                .param("id", battleId)
+                .update();
+    }
+
+    /**
+     * 조건부 UPDATE로 잡아 둔 끝내기를 확인한 결과로 고친다. 이 트랜잭션이 방금 FINISHED로 바꾸고 아직 커밋하지 않은 행만
+     * 고친다. version이 그때 이 트랜잭션이 만든 값(claimedVersion)이어야 한다는 조건이 그 증거다. 커밋 전이라 그 FINISHED는
+     * 아무도 보지 못했다. 바꾼 행 수를 돌려준다.
+     *
+     * @param status       고친 상태. 끝내기가 맞되 이유나 승자가 달랐으면 FINISHED, 아니면 IN_PROGRESS나 FINISHING
+     * @param winnerUserId FINISHED일 때 이긴 사람(무승부면 null). 아니면 null
+     * @param reason       FINISHED일 때 끝난 이유. 아니면 null
+     * @param finishedAt   FINISHED일 때 끝난 시각. 아니면 null
+     */
+    public int correctClaimedFinish(long battleId, long claimedVersion, BattleStatus status, @Nullable Long winnerUserId,
+            @Nullable FinishReason reason, @Nullable Instant finishedAt) {
+        return jdbcClient.sql("""
+                        UPDATE battles
+                        SET status = :status, winner_user_id = :winner, finish_reason = :reason, finished_at = :finishedAt,
+                            version = version + 1
+                        WHERE id = :id AND status = 'FINISHED' AND version = :claimedVersion""")
+                .param("status", status.name())
+                .param("winner", winnerUserId)
+                .param("reason", reason == null ? null : reason.name())
+                .param("finishedAt", finishedAt)
+                .param("id", battleId)
+                .param("claimedVersion", claimedVersion)
+                .update();
+    }
+
     /** WAITING이면 CANCELLED로 바꾼다(시작 전에 나가서 방이 닫혔다). 바꾼 행 수를 돌려준다. */
     public int cancel(long battleId, Instant finishedAt) {
         return jdbcClient.sql("""
-                        UPDATE battles SET status = 'CANCELLED', finish_reason = 'CANCELLED', finished_at = :finishedAt
+                        UPDATE battles
+                        SET status = 'CANCELLED', finish_reason = 'CANCELLED', finished_at = :finishedAt,
+                            version = version + 1
                         WHERE id = :id AND status = 'WAITING'""")
                 .param("finishedAt", finishedAt)
                 .param("id", battleId)
@@ -297,7 +475,8 @@ public class BattleRepository {
                 instant(rs, "ends_at"),
                 instant(rs, "finished_at"),
                 rs.getObject("winner_user_id", Long.class),
-                finishReason == null ? null : FinishReason.valueOf(finishReason));
+                finishReason == null ? null : FinishReason.valueOf(finishReason),
+                rs.getLong("version"));
     }
 
     private static Participant participant(ResultSet rs, int rowNum) throws SQLException {

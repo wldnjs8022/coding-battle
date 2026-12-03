@@ -29,6 +29,9 @@ public enum ErrorCode {
     BATTLE_OVER(HttpStatus.CONFLICT, "대결이 끝났어요."),
     ALREADY_SOLVED(HttpStatus.CONFLICT, "이미 맞혔어요."),
     NO_MORE_HINTS(HttpStatus.CONFLICT, "더 열 힌트가 없어요."),
+    // 끝내기 방법이 낙관적 락(app.battle.finish-strategy: OPTIMISTIC)일 때, 기권이 같은 대결의 다른 쓰기와 계속 부딪혀 정한
+    // 횟수만큼 해 보고도 끝내지 못했다. 대결은 그대로이니 다시 누르면 된다.
+    BATTLE_BUSY(HttpStatus.CONFLICT, "다른 요청과 겹쳐서 처리하지 못했어요. 다시 시도해 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "응답은 JSON으로만 보낼 수 있어요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문은 JSON으로 보내 주세요."),

@@ -31,6 +31,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -76,6 +77,9 @@ class BattleApiTest {
     @Autowired
     BattleMessages messages;
 
+    @Autowired
+    BattleFinishers finishers;
+
     private BattleClient client;
 
     /** 이 테스트가 붙잡아 둔 채점. 테스트가 중간에 실패해도 @AfterEach가 모두 풀어 준다. */
@@ -89,6 +93,7 @@ class BattleApiTest {
     @AfterEach
     void releaseHeldJudging() {
         holds.forEach(CountDownLatch::countDown);
+        finishers.useConfigured();
     }
 
     @Test
@@ -476,8 +481,11 @@ class BattleApiTest {
     }
 
     /** 기권은 시작한 대결에서만 된다. 시작하기 전의 방을 닫는 것은 나가기다. */
-    @Test
-    void forfeitingBeforeTheStartIsRefused() throws Exception {
+    /** 기권은 대결을 끝내는 임계 구역이라 끝내기 방법(app.battle.finish-strategy)마다 같은 규칙으로 답하는지 본다. */
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void forfeitingBeforeTheStartIsRefused(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         Player host = client.newPlayer("early");
         Player guest = client.newPlayer("guest");
         Map<String, Object> created = client.createOk(host, SLUG);
@@ -492,8 +500,10 @@ class BattleApiTest {
         assertThat(messages.toBattle(battleId, "BATTLE_FINISHED")).isEmpty();
     }
 
-    @Test
-    void forfeitingDuringTheBattleHandsTheWinToTheOpponent() throws Exception {
+    @ParameterizedTest
+    @EnumSource(FinishStrategy.class)
+    void forfeitingDuringTheBattleHandsTheWinToTheOpponent(FinishStrategy strategy) throws Exception {
+        finishers.use(strategy);
         Player host = client.newPlayer("quitter");
         Player guest = client.newPlayer("winner");
         long battleId = client.start(host, guest, SLUG);
