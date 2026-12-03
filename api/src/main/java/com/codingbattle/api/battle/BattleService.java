@@ -1,5 +1,6 @@
 package com.codingbattle.api.battle;
 
+import com.codingbattle.api.aihint.AiHintQuestion;
 import com.codingbattle.api.battle.BattleMessage.BattleStarted;
 import com.codingbattle.api.battle.BattleMessage.HintUsed;
 import com.codingbattle.api.battle.BattleMessage.OpponentSubmitted;
@@ -23,12 +24,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 대결 API(BattleController)가 하는 일. 방 만들기, 들어가기, 준비, 조회, 제출, 힌트, 나가기, 기권.
+ * 대결 API(BattleController)가 하는 일. 방 만들기, 들어가기, 준비, 조회, 제출, 힌트, AI 힌트의 세 트랜잭션, 나가기, 기권.
  *
  * <p>대결을 바꾸는 메서드는 모두 같은 순서로 한다({@link BattleRepository}의 설명).
  * <ol>
@@ -38,6 +41,10 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>잠근 뒤에 참가자를 읽고, 상태와 시각을 확인한 다음 바꾼다.</li>
  *   <li>소식은 커밋된 뒤에 나간다({@link BattleNotifier}).</li>
  * </ol>
+ * 잠금을 쥐는 시간은 1ms도 안 된다. 1초마다 도는 확인, 채점 결과, 기권이 같은 행에서 줄을 서기 때문이다. 그래서 몇 초씩 걸리는
+ * AI 힌트는 이 클래스의 트랜잭션 안에서 AI를 부르지 않는다. 요청을 적는 트랜잭션({@link #claimAiHint}), 답을 적는
+ * 트랜잭션({@link #recordAiHint}), 실패를 적는 트랜잭션({@link #releaseAiHint})을 따로 두고, AI를 부르는 일은 트랜잭션이 없는
+ * {@link AiHintService}가 그 사이에서 한다. 셋 모두 위의 순서대로 대결 행을 먼저 잠근다.
  *
  * <p>기권과 힌트를 연 뒤의 확인은 대결을 끝내는 임계 구역이라 지금 고른 끝내기 방법(app.battle.finish-strategy)을 따른다
  * ({@link BattleReferee}). 기본값인 비관적 락은 위의 순서 그대로다. 힌트를 적는 일 자체는 어느 방법이든 위의 순서로 한다.
@@ -45,24 +52,28 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BattleService {
 
+    private static final Logger log = LoggerFactory.getLogger(BattleService.class);
+
     private final BattleRepository repository;
     private final BattleReferee referee;
     private final BattleNotifier notifier;
     private final BattleClock clock;
     private final BattleProperties properties;
+    private final AiHintFeature aiHints;
     private final ProblemRepository problemRepository;
     private final UserRepository userRepository;
     private final SubmissionService submissionService;
     private final InviteCodes inviteCodes = new InviteCodes();
 
     public BattleService(BattleRepository repository, BattleReferee referee, BattleNotifier notifier, BattleClock clock,
-            BattleProperties properties, ProblemRepository problemRepository, UserRepository userRepository,
-            SubmissionService submissionService) {
+            BattleProperties properties, AiHintFeature aiHints, ProblemRepository problemRepository,
+            UserRepository userRepository, SubmissionService submissionService) {
         this.repository = repository;
         this.referee = referee;
         this.notifier = notifier;
         this.clock = clock;
         this.properties = properties;
+        this.aiHints = aiHints;
         this.problemRepository = problemRepository;
         this.userRepository = userRepository;
         this.submissionService = submissionService;
@@ -193,7 +204,8 @@ public class BattleService {
         Instant now = clock.now();
         requireOpenFor(locked, now);
         List<String> hints = findProblem(locked.battle().problemId()).getHints();
-        int level = locked.me().hints().count() + 1;
+        // 다음 글 힌트의 단계. AI 힌트는 글 힌트를 다 연 뒤에만 받으므로, AI 힌트를 받은 사람은 여기서 NO_MORE_HINTS다.
+        int level = locked.me().hints().writtenCount() + 1;
         if (level > hints.size()) {
             throw new ApiException(ErrorCode.NO_MORE_HINTS);
         }
@@ -205,7 +217,114 @@ public class BattleService {
         // 벌점이 늘어 이 사람이 받을 수 있는 가장 좋은 점수가 올랐다. 상대가 이미 맞혔다면 조기 종료(OPPONENT_CANNOT_WIN)
         // 조건이 지금 맞을 수 있으므로, 1초 뒤의 스케줄러를 기다리지 않고 바로 확인한다.
         referee.reviewAfterHint(battleId, now);
-        return new BattleHint(level, hints.get(level - 1), properties.hintPenaltySeconds(level));
+        return BattleHint.written(level, hints.get(level - 1), properties.hintPenaltySeconds(level));
+    }
+
+    /**
+     * AI 힌트의 첫 트랜잭션: 요청을 받아 "받는 중"이라고 적고, AI에게 넘길 것을 읽는다. 커밋한 뒤 AI는 {@link AiHintService}가
+     * 트랜잭션 밖에서 부른다.
+     *
+     * <p>대결 행을 잠근 뒤 이 순서로 확인한다. 참가자가 아니면 404(BATTLE_NOT_FOUND), AI 힌트가 꺼져 있으면 AI_HINT_DISABLED,
+     * 제출과 같은 때가 아니면 제출과 같은 에러(BATTLE_NOT_STARTED, BATTLE_OVER, ALREADY_SOLVED), 글 힌트를 다 열지 않았으면
+     * AI_HINT_NOT_YET, 이미 AI 힌트를 받았으면 NO_MORE_HINTS, 같은 사람의 요청이 답을 기다리는 중이면 AI_HINT_PENDING이다. 받는
+     * 중 표시가 AI 제한 시간 + 30초보다 오래됐으면 AI를 기다리던 api가 죽은 것으로 보고 덮어쓴다.
+     *
+     * <p>표시를 적어도 대결의 version은 올리지 않는다. 버전 규칙은 끝내기 방법들이 판정에 쓰는 입력을 지키는데, 이 표시는 판정에
+     * 쓰지 않는다(BattleRepository의 설명). 판정에 쓰는 AI 힌트의 시각은 답을 적을 때({@link #recordAiHint}) 적고 그때 올린다.
+     *
+     * @param code 참가자의 지금 코드. AI에게 넘기기만 하고 DB에는 적지 않는다
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AiHintClaim claimAiHint(long userId, long battleId, String code) {
+        Locked locked = lockAsParticipant(battleId, userId);
+        if (!aiHints.enabled()) {
+            throw new ApiException(ErrorCode.AI_HINT_DISABLED);
+        }
+        Instant now = clock.now();
+        requireOpenFor(locked, now);
+        Problem problem = findProblem(locked.battle().problemId());
+        List<String> hints = problem.getHints();
+        HintOpenings opened = locked.me().hints();
+        if (opened.writtenCount() < hints.size()) {
+            throw new ApiException(ErrorCode.AI_HINT_NOT_YET);
+        }
+        if (opened.ai() != null) {
+            throw new ApiException(ErrorCode.NO_MORE_HINTS);
+        }
+        Instant seen = locked.me().aiHintRequestedAt();
+        if (seen != null && now.isBefore(seen.plus(aiHints.requestExpiry()))) {
+            throw new ApiException(ErrorCode.AI_HINT_PENDING);
+        }
+        if (repository.markAiHintRequested(battleId, userId, now, seen) != 1) {
+            // 대결 행을 잠근 채 읽은 값 그대로일 때만 적으므로 여기 올 수 없다. 와도 두 요청이 함께 AI를 부르지는 않게 거절하고,
+            // 잠금의 약속이 깨졌다는 것을 알 수 있게 남긴다.
+            log.warn("Battle {}: could not mark the AI hint request of user {} although the locked read allowed it; "
+                    + "refusing it as pending", battleId, userId);
+            throw new ApiException(ErrorCode.AI_HINT_PENDING);
+        }
+        if (seen != null) {
+            log.warn("Battle {}: replaced the AI hint request of user {} that started at {} and never finished",
+                    battleId, userId, seen);
+        }
+        AiHintQuestion question = new AiHintQuestion(battleId, userId, problem.getStatementMd(), problem.getTimeLimitMs(),
+                problem.getMemoryMb(), hints, code,
+                repository.findLatestJudgedSubmission(battleId, userId).orElse(null));
+        return new AiHintClaim(battleId, userId, now, question);
+    }
+
+    /**
+     * AI 힌트의 둘째 트랜잭션: AI가 준 힌트를 적는다. 연 시각은 지금(답을 받아 적는 때)이다. 요청한 때가 아니다.
+     *
+     * <p>AI를 기다리는 사이 대결이 바뀌었을 수 있어서, 대결 행을 다시 먼저 잠그고 다시 확인한다. 아직 진행 중이고 종료 시각
+     * 전이고 맞히지 않았는지(제출과 같은 규칙), 아직 AI 힌트를 받지 않았는지, 받는 중 표시가 아직 이 요청의 것인지. 하나라도
+     * 아니면 아무것도 적지 않고(벌점 없음) 이 요청의 표시만 지운 뒤 그 까닭의 에러를 던진다({@link AiHintRefusedException},
+     * 롤백하지 않는다). 표시를 다음 요청이 가져갔으면 그 표시는 건드리지 않는다. 그 요청이 아직 답을 기다리고 있을 수 있다.
+     *
+     * <p>적으면 글 힌트처럼 version을 올리고(점수의 입력이 바뀌었다), 커밋한 뒤 HINT_USED(3단계)를 알리고, 조기 종료를 바로
+     * 확인한다. AI 힌트의 벌점으로 상대가 이미 맞힌 점수를 따라잡을 수 없게 됐을 수 있다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = AiHintRefusedException.class)
+    public BattleHint recordAiHint(AiHintClaim claim, String text) {
+        long battleId = claim.battleId();
+        long userId = claim.userId();
+        Locked locked = lockAsParticipant(battleId, userId);
+        Instant now = clock.now();
+        ErrorCode refusal = openRefusal(locked, now);
+        if (refusal == null && locked.me().hints().ai() != null) {
+            // 이 요청이 너무 오래 걸리는 사이 다음 요청이 표시를 덮어쓰고 먼저 받아 적었다.
+            refusal = ErrorCode.NO_MORE_HINTS;
+        }
+        if (refusal == null && !claim.claimedAt().equals(locked.me().aiHintRequestedAt())) {
+            // 표시가 이 요청의 것이 아니다. 너무 오래 걸려 버려진 것으로 보였고 다음 요청이 그 자리를 가져갔다.
+            refusal = ErrorCode.AI_HINT_FAILED;
+        }
+        if (refusal != null) {
+            repository.clearAiHintRequest(battleId, userId, claim.claimedAt());
+            log.info("Battle {}: the AI hint for user {} arrived but was not recorded ({})", battleId, userId, refusal);
+            throw new AiHintRefusedException(refusal);
+        }
+        if (repository.openAiHint(battleId, userId, claim.claimedAt(), now, text) != 1) {
+            // 대결 행을 잠근 채 바로 위에서 확인했으므로 여기 올 수 없다.
+            throw new IllegalStateException("Could not record the AI hint of user " + userId + " in battle " + battleId);
+        }
+        // 버전 규칙(BattleRepository): 힌트를 적는 트랜잭션은 version을 올린다. 글 힌트와 같다.
+        repository.bumpVersion(battleId);
+        notifier.toBattle(new HintUsed(battleId, userId, HintOpenings.AI_LEVEL));
+        // 글 힌트를 열 때처럼 조기 종료(OPPONENT_CANNOT_WIN)를 바로 확인한다(openHint의 설명).
+        referee.reviewAfterHint(battleId, now);
+        return BattleHint.ai(text, properties.aiHintPenaltySeconds());
+    }
+
+    /**
+     * AI 힌트의 실패를 적는 트랜잭션: 받는 중 표시를 지운다. 아무것도 적지 않았으니 벌점도 없다. 표시가 이 요청의 것일 때만
+     * 지운다. 지웠으면 true다.
+     *
+     * <p>참가자 행에 쓰는 일은 모두 대결 행을 쥔 뒤에 하므로(3단계의 잠금 순서) 여기서도 대결 행을 먼저 잠근다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public boolean releaseAiHint(AiHintClaim claim) {
+        repository.lock(claim.battleId());
+        return repository.clearAiHintRequest(claim.battleId(), claim.userId(), claim.claimedAt()) == 1;
     }
 
     /**
@@ -261,22 +380,35 @@ public class BattleService {
 
     /** 제출과 힌트를 받을 수 있는 때인지 본다. 아니면 그 이유의 에러를 던진다. */
     private static void requireOpenFor(Locked locked, Instant now) {
+        ErrorCode refusal = openRefusal(locked, now);
+        if (refusal != null) {
+            throw new ApiException(refusal);
+        }
+    }
+
+    /**
+     * 제출과 힌트를 받을 수 있는 때가 아니면 그 이유, 받을 수 있으면 null. 진행 중(IN_PROGRESS)이고, 시작 시각이 지났고, 종료
+     * 시각 전이고, 아직 맞히지 않았을 때 받는다.
+     */
+    private static @Nullable ErrorCode openRefusal(Locked locked, Instant now) {
         Battle battle = locked.battle();
         switch (battle.status()) {
-            case WAITING -> throw new ApiException(ErrorCode.BATTLE_NOT_STARTED);
+            case WAITING -> {
+                return ErrorCode.BATTLE_NOT_STARTED;
+            }
             case IN_PROGRESS -> {
                 if (now.isBefore(Objects.requireNonNull(battle.startsAt()))) {
-                    throw new ApiException(ErrorCode.BATTLE_NOT_STARTED);
+                    return ErrorCode.BATTLE_NOT_STARTED;
                 }
                 if (!now.isBefore(Objects.requireNonNull(battle.endsAt()))) {
-                    throw new ApiException(ErrorCode.BATTLE_OVER);
+                    return ErrorCode.BATTLE_OVER;
                 }
             }
-            case FINISHING, FINISHED, CANCELLED -> throw new ApiException(ErrorCode.BATTLE_OVER);
+            case FINISHING, FINISHED, CANCELLED -> {
+                return ErrorCode.BATTLE_OVER;
+            }
         }
-        if (locked.me().solved()) {
-            throw new ApiException(ErrorCode.ALREADY_SOLVED);
-        }
+        return locked.me().solved() ? ErrorCode.ALREADY_SOLVED : null;
     }
 
     /**
@@ -345,17 +477,24 @@ public class BattleService {
                 .map(BattleView.OpponentSubmission::from)
                 .toList();
         List<BattleHint> myHints = new ArrayList<>();
-        for (int level = 1; level <= me.hints().count(); level++) {
+        for (int level = 1; level <= me.hints().writtenCount(); level++) {
             // 대결 중에 문제 폴더에서 힌트를 지우고 api를 다시 띄웠다면 연 힌트의 본문이 없을 수 있다. 그때는 빈 본문을 보낸다.
             String text = level <= hints.size() ? hints.get(level - 1) : "";
-            myHints.add(new BattleHint(level, text, properties.hintPenaltySeconds(level)));
+            myHints.add(BattleHint.written(level, text, properties.hintPenaltySeconds(level)));
+        }
+        if (me.hints().ai() != null) {
+            // AI 힌트의 글은 연 사람의 화면에만 넣는다. 상대의 화면에는 연 힌트 수(hintsUsed)만 보인다.
+            String text = repository.findAiHintText(battle.id(), userId).orElse("");
+            myHints.add(BattleHint.ai(text, properties.aiHintPenaltySeconds()));
         }
         BattleView.Rules rules = new BattleView.Rules(
                 properties.durationSeconds(),
                 properties.countdownSeconds(),
                 properties.wrongPenaltySeconds(),
                 properties.hintPenaltySeconds(),
-                hints.size());
+                hints.size(),
+                aiHints.enabled(),
+                properties.aiHintPenaltySeconds());
         boolean over = battle.status() == BattleStatus.FINISHED || battle.status() == BattleStatus.CANCELLED;
         BattleView.Result result = over
                 ? new BattleView.Result(battle.winnerUserId(), Objects.requireNonNull(battle.finishReason()),
@@ -375,7 +514,20 @@ public class BattleService {
                 mySubmissions,
                 opponentSubmissions,
                 List.copyOf(myHints),
+                pendingAiHintRequest(me, now),
                 result);
+    }
+
+    /**
+     * 내 AI 힌트 요청이 답을 기다리는 중이면 그 요청이 시작한 시각, 아니면 null. 버려진 표시(AI 제한 시간 + 30초가 지났다)는
+     * 다음 요청이 덮어쓸 수 있으므로 기다리는 중으로 보여 주지 않는다.
+     */
+    private @Nullable Instant pendingAiHintRequest(Participant me, Instant now) {
+        Instant requestedAt = me.aiHintRequestedAt();
+        if (requestedAt == null || me.hints().ai() != null || !now.isBefore(requestedAt.plus(aiHints.requestExpiry()))) {
+            return null;
+        }
+        return requestedAt;
     }
 
     private static @Nullable Participant findParticipant(List<Participant> participants, long userId) {

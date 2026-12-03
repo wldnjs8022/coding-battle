@@ -121,7 +121,8 @@ public class BattleReferee {
     /**
      * 힌트를 연 트랜잭션 안에서 대결을 다시 확인한다. 벌점이 늘어 연 사람이 받을 수 있는 가장 좋은 점수가 올랐으니, 상대가 이미
      * 맞혔다면 조기 종료(OPPONENT_CANNOT_WIN) 조건이 지금 맞을 수 있다. 힌트를 적은 트랜잭션은 대결 행을 이미 잠갔으므로 어느
-     * 방법이든 잠금을 쥔 채 확인한다. 다시 읽으면 방금 적은 힌트와 올린 version이 보인다.
+     * 방법이든 잠금을 쥔 채 확인한다. 다시 읽으면 방금 적은 힌트와 올린 version이 보인다. AI 힌트를 적는 트랜잭션
+     * (BattleService#recordAiHint)도 같은 까닭으로 부른다.
      */
     public void reviewAfterHint(long battleId, Instant now) {
         BattleFinisher finisher = finishers.current();

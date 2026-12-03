@@ -24,9 +24,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class BattleController {
 
     private final BattleService battleService;
+    private final AiHintService aiHintService;
 
-    public BattleController(BattleService battleService) {
+    public BattleController(BattleService battleService, AiHintService aiHintService) {
         this.battleService = battleService;
+        this.aiHintService = aiHintService;
     }
 
     /** 방 만들기. 201과 함께 방의 주소(Location)를 준다. */
@@ -69,6 +71,17 @@ public class BattleController {
     @PostMapping("/{id}/hints")
     public BattleHint openHint(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
         return battleService.openHint(userIdOf(jwt), parseId(id));
+    }
+
+    /**
+     * AI 힌트(3단계) 받기. 글 힌트를 모두 연 사람이 한 번 받는다. 본문에 편집기의 지금 코드를 보낸다. AI가 답할 때까지(몇 초,
+     * 길면 app.ai-hint.timeout까지) 기다렸다가 받은 힌트를 준다. 본문은 연 사람에게만 가고, 상대에게는 HINT_USED(level 3)만
+     * 간다. AI가 실패하면 503(AI_HINT_FAILED)이고 벌점은 없다. 이 요청의 처리는 트랜잭션 밖에서 한다(AiHintService).
+     */
+    @PostMapping("/{id}/ai-hint")
+    public BattleHint requestAiHint(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String id, @Valid @RequestBody AiHintRequest request) {
+        return aiHintService.request(userIdOf(jwt), parseId(id), request.code());
     }
 
     /**

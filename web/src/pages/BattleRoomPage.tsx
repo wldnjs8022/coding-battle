@@ -93,7 +93,9 @@ function BattleRoom({ battleId }: { battleId: number }) {
           nickname={nickname}
           onSubmit={room.submit}
           onOpenHint={room.openHint}
+          onRequestAiHint={room.requestAiHint}
           onForfeit={room.forfeit}
+          onRefresh={room.refresh}
           loadMessage={room.loadMessage}
         />
       )}
@@ -112,7 +114,9 @@ interface InProgressStageProps {
   nickname: string
   onSubmit: (code: string) => Promise<CreateSubmissionResponse>
   onOpenHint: () => Promise<void>
+  onRequestAiHint: (code: string) => Promise<void>
   onForfeit: () => Promise<void>
+  onRefresh: () => void
   loadMessage: (submissionId: number, signal: AbortSignal) => Promise<void>
 }
 
@@ -121,7 +125,19 @@ interface InProgressStageProps {
  * 카운트다운이 나오자마자 문제 본문과 편집기를 미리 받아 둔다. 시작 시각에 바로 풀기 시작할 수 있게 하려는 것이다.
  */
 function InProgressStage(props: InProgressStageProps) {
-  const { view, offsetMs, messages, phase, nickname, onSubmit, onOpenHint, onForfeit, loadMessage } = props
+  const {
+    view,
+    offsetMs,
+    messages,
+    phase,
+    nickname,
+    onSubmit,
+    onOpenHint,
+    onRequestAiHint,
+    onForfeit,
+    onRefresh,
+    loadMessage,
+  } = props
   const problem = useApi<ProblemDetail>(`/api/problems/${encodeURIComponent(view.problem.slug)}`)
 
   useEffect(() => {
@@ -140,7 +156,9 @@ function InProgressStage(props: InProgressStageProps) {
       messages={messages}
       onSubmit={onSubmit}
       onOpenHint={onOpenHint}
+      onRequestAiHint={onRequestAiHint}
       onForfeit={onForfeit}
+      onRefresh={onRefresh}
       loadMessage={loadMessage}
     />
   )

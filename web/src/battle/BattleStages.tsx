@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import type { BattleParticipant, BattleView } from '../api/types.ts'
 import { CountdownNumber } from './BattleClock.tsx'
 import { HintBox, MySubmissionList, OpponentPanel } from './BattlePanels.tsx'
-import { finishReasonText, formatClock, formatDuration, resultHeadline } from './battleText.ts'
+import { finishReasonText, formatClock, formatDuration, hintCountText, resultHeadline } from './battleText.ts'
 import { hasPendingSubmission, secondsSinceStart } from './battleView.ts'
 import { useFocusIfLost } from './useFocusIfLost.ts'
 
@@ -84,7 +84,7 @@ function solvedAtCell(view: BattleView, participant: BattleParticipant): string 
 /**
  * 대결이 끝난 뒤(FINISHED): 누가 이겼는지, 왜 끝났는지, 두 사람의 점수와 틀린 수, 힌트, 제출 목록, 내가 연 힌트의 글.
  * 힌트 글은 대결 화면에만 있고 연습 화면에서는 볼 수 없다. 상대가 맞힌 뒤에 연 힌트는 그 자리에서 대결을 끝내기도 해서,
- * 벌점을 치르고 연 글을 여기서 다시 읽을 수 있게 한다.
+ * 벌점을 치르고 연 글을 여기서 다시 읽을 수 있게 한다. AI 힌트도 같다.
  */
 export function FinishedView({ view }: { view: BattleView }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -144,7 +144,7 @@ export function FinishedView({ view }: { view: BattleView }) {
             <tr>
               <th scope="row">힌트</th>
               {players.map((player) => (
-                <td key={player.userId}>{player.hintsUsed}개</td>
+                <td key={player.userId}>{hintCountText(player)}</td>
               ))}
             </tr>
           </tbody>
@@ -152,7 +152,9 @@ export function FinishedView({ view }: { view: BattleView }) {
       </div>
       <p className="field-hint">
         점수 = 맞힐 때까지 걸린 시간 + 틀린 제출마다 {formatDuration(rules.wrongPenaltySeconds)} + 연 힌트의 벌점.
-        정답 코드를 낸 뒤에 연 힌트는 들어가지 않아요. 맞힌 때는 시작한 뒤 정답 코드를 낸 때까지 지난 시간이에요.
+        정답 코드를 낸 뒤에 연 힌트는 들어가지 않아요.
+        {players.some((player) => player.aiHintUsed) && ' AI 힌트는 답을 받은 때를 연 때로 쳐요.'} 맞힌 때는 시작한 뒤
+        정답 코드를 낸 때까지 지난 시간이에요.
       </p>
 
       <div className="battle-columns">

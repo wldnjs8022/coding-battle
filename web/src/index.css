@@ -18,6 +18,8 @@
   --notice-bg: #fff4e5;
   --notice-border: #f3c77d;
   --code-bg: #eef0f4;
+  /* AI 힌트 상자의 띠. 글 힌트(--accent)와 가르는 색이다. 흰 바탕에 5.4:1 */
+  --ai: #0e7490;
 
   --font-sans:
     system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
@@ -47,6 +49,7 @@
     --notice-bg: #2b2112;
     --notice-border: #6b4f1d;
     --code-bg: #232731;
+    --ai: #67e8f9;
   }
 }
 
@@ -1017,6 +1020,46 @@ article > h1 {
 
 .hint-text > :last-child {
   margin-bottom: 0;
+}
+
+/* 5단계의 AI 힌트. 띠 색과 제목 아래 한 줄로 글 힌트와 가른다. */
+.hint-box.is-ai {
+  border-left-color: var(--ai);
+}
+
+.hint-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.ai-hint {
+  margin-top: 0.75rem;
+}
+
+.ai-hint > p {
+  margin: 0;
+}
+
+/* 받는 중: "AI 힌트를 받고 있어요." 옆에 지난 초. 좁으면 줄을 바꾼다. */
+.ai-hint-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.ai-hint-status p {
+  margin: 0;
+}
+
+.ai-hint-elapsed {
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-hint .error-box {
+  margin: 0.5rem 0 0;
 }
 
 .opponent-state {

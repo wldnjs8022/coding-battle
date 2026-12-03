@@ -173,11 +173,14 @@ function PlayerRow({ participant, isMe }: { participant: BattleParticipant; isMe
   )
 }
 
-/** 이 대결의 규칙. 값은 서버 설정(app.battle.*)에서 온 rules를 쓴다. */
+/** 이 대결의 규칙. 값은 서버 설정(app.battle.*, app.ai-hint.*)에서 온 rules를 쓴다. */
 function RulesSummary({ rules }: { rules: BattleRules }) {
   const hintPenalties = rules.hintPenaltySeconds
     .slice(0, rules.hintCount)
     .map((seconds, index) => `${index + 1}단계 +${formatDuration(seconds)}`)
+  if (rules.aiHintEnabled) {
+    hintPenalties.push(`AI 힌트 +${formatDuration(rules.aiHintPenaltySeconds)}`)
+  }
   return (
     <section aria-labelledby="rules-title">
       <h2 id="rules-title" className="section-title">
@@ -198,6 +201,13 @@ function RulesSummary({ rules }: { rules: BattleRules }) {
             ? '이 문제에는 힌트가 없어요.'
             : `힌트를 열면 벌점이 더해져요: ${hintPenalties.join(', ')}.`}
         </li>
+        {/* 5단계의 AI 힌트. 코드가 이 컴퓨터 밖(Anthropic의 API)으로 나간다는 것을 시작하기 전에 알린다. */}
+        {rules.aiHintEnabled && (
+          <li>
+            AI 힌트는 글 힌트를 모두 연 뒤에 한 번 받을 수 있어요. 편집기의 코드와 마지막 채점 결과를 AI(Claude)에게
+            보내면, AI가 그 코드에서 짚을 곳을 하나 알려 줘요. 벌점은 답이 온 때 더해지고, 받지 못하면 없어요.
+          </li>
+        )}
         {/* 서버의 조기 종료(OPPONENT_CANNOT_WIN)다. 상대가 맞힌 뒤에 힌트를 열면 그 자리에서 질 수도 있어서 미리 알린다. */}
         <li>
           한 사람이 맞힌 뒤에 다른 사람이 지금 맞혀도 그 점수보다 낮아질 수 없게 되면, 시간이 남아도 바로 끝나고 맞힌

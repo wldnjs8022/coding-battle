@@ -25,12 +25,16 @@ import org.springframework.context.annotation.Import;
  *
  * <p>대결 코드는 시스템 시계 대신 테스트가 손으로 돌리는 {@link TestClock}을 쓴다. 1초마다 도는 대결 스케줄러도 진짜로
  * 돌므로, 시계를 앞으로 돌리면 1초 안에 시간 종료나 조기 종료가 처리된다.
+ *
+ * <p>AI 힌트는 Claude 대신 {@link FakeAiHintClient}가 답한다. 진짜 Claude 클라이언트는 app.ai-hint.enabled=true일 때만 생기므로
+ * 여기서 그 값을 끈다. 환경 변수(APP_AI_HINT_ENABLED)로 켜 두었어도 테스트의 설정이 이긴다. 그래서 셸에 ANTHROPIC_API_KEY가
+ * 있어도 빌드는 Anthropic을 부르지 않는다(build.gradle은 테스트 JVM에 그 환경 변수를 아예 넘기지 않는다).
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = "app.problems.dir=" + IntegrationTest.PROBLEMS_FIXTURE_DIR)
+        properties = {"app.problems.dir=" + IntegrationTest.PROBLEMS_FIXTURE_DIR, "app.ai-hint.enabled=false"})
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, MessagingTestConfiguration.class, BattleTestConfiguration.class})
 public @interface IntegrationTest {

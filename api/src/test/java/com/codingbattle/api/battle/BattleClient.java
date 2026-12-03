@@ -115,6 +115,15 @@ final class BattleClient {
         return read(hint(player, battleId).andExpect(status().isOk()).andReturn());
     }
 
+    /** AI 힌트 요청. 편집기의 코드(code)를 함께 보낸다. AI(테스트에서는 FakeAiHintClient)가 답할 때까지 돌아오지 않는다. */
+    ResultActions aiHint(Player player, long battleId, String code) throws Exception {
+        return postJson(player, "/api/battles/" + battleId + "/ai-hint", jsonMapper.writeValueAsString(Map.of("code", code)));
+    }
+
+    Map<String, Object> aiHintOk(Player player, long battleId, String code) throws Exception {
+        return read(aiHint(player, battleId, code).andExpect(status().isOk()).andReturn());
+    }
+
     ResultActions leave(Player player, long battleId) throws Exception {
         return mockMvc.perform(post("/api/battles/{id}/leave", battleId).header(HttpHeaders.AUTHORIZATION, player.bearer()));
     }

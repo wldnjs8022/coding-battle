@@ -71,7 +71,10 @@ public sealed interface BattleMessage {
         }
     }
 
-    /** 누가 level단계 힌트를 열었다. 힌트 본문은 연 사람만 응답으로 받는다. */
+    /**
+     * 누가 level단계 힌트를 열었다. 1, 2는 글 힌트, 3({@link HintOpenings#AI_LEVEL})은 AI 힌트다. AI 힌트는 답을 받아 적은 뒤에
+     * 한 번만 나간다(요청했을 때나 실패했을 때는 나가지 않는다). 힌트 본문은 연 사람만 응답으로 받고, 어느 소식에도 싣지 않는다.
+     */
     record HintUsed(Type type, long battleId, long userId, int level) implements BattleMessage {
 
         HintUsed(long battleId, long userId, int level) {

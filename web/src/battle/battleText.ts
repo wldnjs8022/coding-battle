@@ -1,6 +1,6 @@
 import type { BattleParticipant, BattleView } from '../api/types.ts'
 import { VERDICT_LABELS } from '../submission/labels.ts'
-import { secondsSinceStart } from './battleView.ts'
+import { secondsSinceStart, writtenHintsUsed } from './battleView.ts'
 
 // 대결 화면에 보여 주는 글자와 시간 표시. 판정 이름은 연습 화면과 같은 것(submission/labels.ts)을 쓴다.
 
@@ -19,6 +19,11 @@ export function formatDuration(totalSeconds: number): string {
     return `${seconds}초`
   }
   return seconds === 0 ? `${minutes}분` : `${minutes}분 ${seconds}초`
+}
+
+/** 연 힌트 수 "2개" 또는 "3개(AI 힌트 포함)". 상대 요약과 결과 표에 쓴다. 벌점이 다른 AI 힌트가 들었는지 알 수 있게 한다. */
+export function hintCountText(participant: BattleParticipant): string {
+  return participant.aiHintUsed ? `${participant.hintsUsed}개(AI 힌트 포함)` : `${participant.hintsUsed}개`
 }
 
 /** "맞혔어요 · 점수 10:20" 또는 "아직 못 맞혔어요" */
@@ -151,8 +156,13 @@ export function describeOpponentChanges(previous: BattleView, next: BattleView):
       messages.push(`${name}이 코드를 제출했어요.`)
     }
   }
-  if (opponent.hintsUsed > (before?.hintsUsed ?? 0)) {
-    messages.push(`${name}이 힌트 ${opponent.hintsUsed}단계를 열었어요.`)
+  // 연 힌트 수에는 AI 힌트도 들어 있으므로 글 힌트와 AI 힌트를 따로 견준다. 다시 받은 뷰에서는 둘이 한꺼번에 보일 수 있다.
+  const writtenAfter = writtenHintsUsed(opponent)
+  if (writtenAfter > (before === null ? 0 : writtenHintsUsed(before))) {
+    messages.push(`${name}이 힌트 ${writtenAfter}단계를 열었어요.`)
+  }
+  if (opponent.aiHintUsed && !(before?.aiHintUsed ?? false)) {
+    messages.push(`${name}이 AI 힌트를 받았어요.`)
   }
   return messages
 }

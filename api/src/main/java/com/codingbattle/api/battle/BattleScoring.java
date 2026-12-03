@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
  * (BattleScoringTest).
  *
  * <p>점수(초, 낮을수록 좋다) = (정답 제출 시각 - 시작 시각)의 초(아래는 버림) + 틀린 수 × 틀린 벌점 + 힌트 벌점.
- * 시각은 채점이 끝난 때가 아니라 제출한 때다. 큐가 밀려 채점이 늦게 끝나도 불리해지지 않는다.
+ * 시각은 채점이 끝난 때가 아니라 제출한 때다. 큐가 밀려 채점이 늦게 끝나도 불리해지지 않는다. 힌트 벌점에는 글 힌트(1, 2단계)와
+ * AI 힌트(3단계)가 모두 들어가고, 셋 다 같은 규칙(정답 제출보다 먼저 연 것만)을 따른다.
  */
 final class BattleScoring {
 
@@ -22,21 +23,25 @@ final class BattleScoring {
 
     private final long wrongPenaltySeconds;
     private final List<Long> hintPenaltySeconds;
+    private final long aiHintPenaltySeconds;
 
     /**
-     * @param wrongPenaltySeconds 틀린 제출 하나의 벌점(초)
-     * @param hintPenaltySeconds  힌트 단계마다의 벌점(초). [1단계, 2단계]
+     * @param wrongPenaltySeconds  틀린 제출 하나의 벌점(초)
+     * @param hintPenaltySeconds   글 힌트 단계마다의 벌점(초). [1단계, 2단계]
+     * @param aiHintPenaltySeconds AI 힌트의 벌점(초)
      */
-    BattleScoring(long wrongPenaltySeconds, List<Long> hintPenaltySeconds) {
+    BattleScoring(long wrongPenaltySeconds, List<Long> hintPenaltySeconds, long aiHintPenaltySeconds) {
         if (hintPenaltySeconds.size() != BattleProperties.HINT_LEVELS) {
             throw new IllegalArgumentException("Need " + BattleProperties.HINT_LEVELS + " hint penalties");
         }
         this.wrongPenaltySeconds = wrongPenaltySeconds;
         this.hintPenaltySeconds = List.copyOf(hintPenaltySeconds);
+        this.aiHintPenaltySeconds = aiHintPenaltySeconds;
     }
 
     static BattleScoring of(BattleProperties properties) {
-        return new BattleScoring(properties.wrongPenaltySeconds(), properties.hintPenaltySeconds());
+        return new BattleScoring(
+                properties.wrongPenaltySeconds(), properties.hintPenaltySeconds(), properties.aiHintPenaltySeconds());
     }
 
     /**
@@ -96,17 +101,24 @@ final class BattleScoring {
 
     /**
      * at 또는 그보다 먼저 연 힌트의 벌점 합(초). 맞힌 사람이면 at이 정답 제출의 제출 시각이라서, 정답을 제출한 뒤 채점을
-     * 기다리는 동안 연 힌트는 점수에 들어가지 않는다.
+     * 기다리는 동안 연 힌트는 점수에 들어가지 않는다. AI 힌트를 연 시각은 답을 받아 적은 때라서, 요청은 정답을 내기 전에 했어도
+     * 답이 정답 제출 뒤에 왔다면 들지 않는다. 그 정답에 도움이 될 수 없었기 때문이다.
      */
     long hintPenalty(HintOpenings hints, Instant at) {
         long penalty = 0;
         for (int level = 1; level <= BattleProperties.HINT_LEVELS; level++) {
-            Instant openedAt = hints.openedAt(level);
-            if (openedAt != null && !openedAt.isAfter(at)) {
+            if (openedBy(hints.openedAt(level), at)) {
                 penalty += hintPenaltySeconds.get(level - 1);
             }
         }
+        if (openedBy(hints.ai(), at)) {
+            penalty += aiHintPenaltySeconds;
+        }
         return penalty;
+    }
+
+    private static boolean openedBy(@Nullable Instant openedAt, Instant at) {
+        return openedAt != null && !openedAt.isAfter(at);
     }
 
     /** from에서 to까지 흐른 시간의 초. 초 아래는 버린다(1.9초는 1초). */

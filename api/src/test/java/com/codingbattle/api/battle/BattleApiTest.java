@@ -52,9 +52,10 @@ class BattleApiTest {
     private static final String UTC_TIMESTAMP = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z";
     private static final String[] VIEW_FIELDS = {
             "id", "inviteCode", "status", "problem", "startsAt", "endsAt", "serverNow", "rules", "me", "opponent",
-            "mySubmissions", "opponentSubmissions", "myHints", "result"};
+            "mySubmissions", "opponentSubmissions", "myHints", "aiHintRequestedAt", "result"};
     private static final String[] PARTICIPANT_FIELDS = {
-            "userId", "nickname", "host", "ready", "wrongCount", "hintsUsed", "solved", "solvedAt", "scoreSeconds"};
+            "userId", "nickname", "host", "ready", "wrongCount", "hintsUsed", "aiHintUsed", "solved", "solvedAt",
+            "scoreSeconds"};
 
     @Autowired
     MockMvc mockMvc;
@@ -116,14 +117,17 @@ class BattleApiTest {
                 .containsEntry("mySubmissions", List.of())
                 .containsEntry("opponentSubmissions", List.of())
                 .containsEntry("myHints", List.of())
+                .containsEntry("aiHintRequestedAt", null)
                 .containsEntry("result", null);
         assertThat((String) view.get("inviteCode")).matches("[A-HJ-NP-Z2-9]{6}");
         assertThat((String) view.get("serverNow")).matches(UTC_TIMESTAMP);
         assertThat(map(view, "problem")).isEqualTo(Map.of(
                 "slug", SLUG, "title", "두 정수의 합", "timeLimitMs", 1000, "memoryMb", 128));
+        // 통합 테스트는 AI 힌트를 가짜 클라이언트로 켜 둔다(FakeAiHintClient). 벌점은 기본값 10분이다.
         assertThat(map(view, "rules")).isEqualTo(Map.of(
                 "durationSeconds", 1800, "countdownSeconds", 5, "wrongPenaltySeconds", 300,
-                "hintPenaltySeconds", List.of(180, 420), "hintCount", 2));
+                "hintPenaltySeconds", List.of(180, 420), "hintCount", 2,
+                "aiHintEnabled", true, "aiHintPenaltySeconds", 600));
         assertThat(map(view, "me")).containsOnlyKeys(PARTICIPANT_FIELDS)
                 .containsEntry("userId", (int) host.id())
                 .containsEntry("nickname", host.nickname())
@@ -131,6 +135,7 @@ class BattleApiTest {
                 .containsEntry("ready", false)
                 .containsEntry("wrongCount", 0)
                 .containsEntry("hintsUsed", 0)
+                .containsEntry("aiHintUsed", false)
                 .containsEntry("solved", false)
                 .containsEntry("solvedAt", null)
                 .containsEntry("scoreSeconds", null);
@@ -301,6 +306,7 @@ class BattleApiTest {
                 client.ready(stranger, battleId),
                 client.submit(stranger, battleId, FakeWorker.uniqueCode("stranger")),
                 client.hint(stranger, battleId),
+                client.aiHint(stranger, battleId, ""),
                 client.leave(stranger, battleId),
                 client.forfeit(stranger, battleId))) {
             expectError(attempt, 404, "BATTLE_NOT_FOUND", "대결을 찾을 수 없어요.");
@@ -534,6 +540,8 @@ class BattleApiTest {
                 mockMvc.perform(post("/api/battles/1/submissions").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"code\": \"x\"}")),
                 mockMvc.perform(post("/api/battles/1/hints")),
+                mockMvc.perform(post("/api/battles/1/ai-hint").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\": \"\"}")),
                 mockMvc.perform(post("/api/battles/1/leave")),
                 mockMvc.perform(post("/api/battles/1/forfeit")))) {
             attempt.andExpect(status().isUnauthorized())

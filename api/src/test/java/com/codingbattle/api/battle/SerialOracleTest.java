@@ -26,7 +26,7 @@ class SerialOracleTest {
     private static final Instant STARTS_AT = Instant.parse("2026-12-03T10:00:00Z");
     private static final Instant ENDS_AT = STARTS_AT.plusSeconds(1800);
 
-    private final BattleScoring scoring = new BattleScoring(300, List.of(180L, 420L));
+    private final BattleScoring scoring = new BattleScoring(300, List.of(180L, 420L), 600);
 
     @Test
     void bothCorrectAnswersAlwaysEndAsBothSolvedWithTheLowerScoreWinning() {

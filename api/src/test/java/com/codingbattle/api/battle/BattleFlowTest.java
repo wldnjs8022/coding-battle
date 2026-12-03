@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.codingbattle.api.BattleMessages;
+import com.codingbattle.api.FakeAiHintClient;
 import com.codingbattle.api.FakeWorker;
 import com.codingbattle.api.IntegrationTest;
 import com.codingbattle.api.TestClock;
@@ -242,7 +243,8 @@ class BattleFlowTest {
 
         // 10초: 1단계 힌트를 연다(벌점 180초). 본문은 연 사람만 받고, 토픽에는 "몇 단계를 열었다"만 간다.
         at(battleId, 10);
-        assertThat(client.hintOk(host, battleId)).isEqualTo(Map.of("level", 1, "text", hints.get(0), "penaltySeconds", 180));
+        assertThat(client.hintOk(host, battleId))
+                .isEqualTo(Map.of("level", 1, "text", hints.get(0), "penaltySeconds", 180, "ai", false));
         assertThat(messages.toBattle(battleId, "HINT_USED")).containsExactly(Map.of(
                 "type", "HINT_USED", "battleId", (int) battleId, "userId", (int) host.id(), "level", 1));
 
@@ -259,8 +261,8 @@ class BattleFlowTest {
         Map<String, Object> view = client.awaitView(host, battleId, v -> Boolean.TRUE.equals(map(v, "me").get("solved")));
         assertThat(map(view, "me")).containsEntry("scoreSeconds", 200).containsEntry("hintsUsed", 2);
         assertThat(list(view, "myHints")).containsExactly(
-                Map.of("level", 1, "text", hints.get(0), "penaltySeconds", 180),
-                Map.of("level", 2, "text", hints.get(1), "penaltySeconds", 420));
+                Map.of("level", 1, "text", hints.get(0), "penaltySeconds", 180, "ai", false),
+                Map.of("level", 2, "text", hints.get(1), "penaltySeconds", 420, "ai", false));
         // 상대에게는 연 힌트 수와 점수만 보이고 힌트 본문은 보이지 않는다.
         Map<String, Object> guestView = client.viewOk(guest, battleId);
         assertThat(map(guestView, "opponent")).containsEntry("hintsUsed", 2).containsEntry("scoreSeconds", 200);
@@ -289,7 +291,8 @@ class BattleFlowTest {
 
     /**
      * 힌트가 둘보다 적은 문제도 있다(hints.md는 없어도 되고, "## " 제목이 하나뿐이어도 된다). 대결은 그 문제에 있는 만큼만
-     * 열게 하고, 화면에도 그 수(rules.hintCount)를 알린다. 테스트용 문제를 임시 폴더에 복사해 sum-two의 힌트를 하나로 줄이고
+     * 열게 하고, 화면에도 그 수(rules.hintCount)를 알린다. 5단계의 AI 힌트는 그 문제의 글 힌트를 모두 연 뒤에 받는다. 글 힌트가
+     * 없는 문제면 바로 받는다. 단계는 늘 3이다. 테스트용 문제를 임시 폴더에 복사해 sum-two의 힌트를 하나로 줄이고
      * max-number의 hints.md를 지운 뒤 DB에 맞춘다. 다른 테스트도 같은 DB를 쓰므로 끝나면 원래 테스트용 문제로 되돌린다.
      */
     @Test
@@ -309,9 +312,13 @@ class BattleFlowTest {
             long battleId = client.startAndSkipCountdown(host, guest, "sum-two");
             assertThat(map(client.viewOk(host, battleId), "rules")).containsEntry("hintCount", 1);
             assertThat(client.hintOk(host, battleId))
-                    .isEqualTo(Map.of("level", 1, "text", oneHint.getFirst(), "penaltySeconds", 180));
+                    .isEqualTo(Map.of("level", 1, "text", oneHint.getFirst(), "penaltySeconds", 180, "ai", false));
             expectNoMoreHints(host, battleId);
             assertThat(map(client.viewOk(host, battleId), "me")).containsEntry("hintsUsed", 1);
+            // 글 힌트를 모두(하나) 열었으니 AI 힌트를 받는다.
+            assertThat(client.aiHintOk(host, battleId, FakeAiHintClient.uniqueCode("one-written-hint")))
+                    .containsEntry("level", 3).containsEntry("ai", true);
+            assertThat(map(client.viewOk(host, battleId), "me")).containsEntry("hintsUsed", 2).containsEntry("aiHintUsed", true);
 
             // 힌트가 없는 문제: 하나도 열리지 않는다.
             Player third = client.newPlayer("nohint");
@@ -321,6 +328,10 @@ class BattleFlowTest {
             expectNoMoreHints(third, noHints);
             assertThat(map(client.viewOk(third, noHints), "me")).containsEntry("hintsUsed", 0);
             assertThat(messages.toBattle(noHints, "HINT_USED")).isEmpty();
+            // 글 힌트가 없으니 AI 힌트는 바로 받는다.
+            assertThat(client.aiHintOk(third, noHints, FakeAiHintClient.uniqueCode("no-written-hints")))
+                    .containsEntry("level", 3);
+            assertThat(map(client.viewOk(third, noHints), "me")).containsEntry("hintsUsed", 1).containsEntry("aiHintUsed", true);
         } finally {
             problemSyncService.sync(FIXTURE);
         }

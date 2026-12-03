@@ -118,8 +118,10 @@ export interface BattleParticipant {
   ready: boolean
   /** 맞히기 전에 낸 틀린 제출(WA, TLE, MLE, RE) 수. CE와 SYSTEM_ERROR는 세지 않는다. */
   wrongCount: number
-  /** 연 힌트 수 (0~2) */
+  /** 연 힌트 수 (0~3). 5단계의 AI 힌트도 센다. */
   hintsUsed: number
+  /** AI 힌트를 받았는지. 받았으면 hintsUsed에 1이 들어 있고, 벌점은 글 힌트와 따로 더한다(battleView.ts의 hintPenaltyTotal). */
+  aiHintUsed: boolean
   solved: boolean
   /** 점수에 들어간 정답 제출의 제출 시각. 맞히기 전에는 null */
   solvedAt: string | null
@@ -145,24 +147,31 @@ export interface OpponentSubmission {
   verdict: Verdict | null
 }
 
-/** 내가 연 힌트 */
+/** 내가 연 힌트. POST /api/battles/{id}/hints와 POST /api/battles/{id}/ai-hint의 응답이기도 하다. */
 export interface BattleHint {
-  /** 1 또는 2 */
+  /** 1, 2는 글 힌트, 3은 AI 힌트(battleView.ts의 AI_HINT_LEVEL) */
   level: number
+  /** 마크다운. AI 힌트는 코드 블록을 지우고 800자 안으로 줄인 글이다 */
   text: string
   /** 이 힌트를 열어 더해진 벌점(초) */
   penaltySeconds: number
+  /** AI가 준 힌트인지 */
+  ai: boolean
 }
 
-/** 이 대결에 쓰는 규칙 값. 서버 설정(app.battle.*)에서 온다. */
+/** 이 대결에 쓰는 규칙 값. 서버 설정(app.battle.*, app.ai-hint.*)에서 온다. */
 export interface BattleRules {
   durationSeconds: number
   countdownSeconds: number
   wrongPenaltySeconds: number
-  /** 힌트 단계마다 더하는 벌점(초). [1단계, 2단계] */
+  /** 글 힌트 단계마다 더하는 벌점(초). [1단계, 2단계] */
   hintPenaltySeconds: number[]
-  /** 이 문제에 있는 힌트 수 (최대 2) */
+  /** 이 문제에 있는 글 힌트 수 (최대 2) */
   hintCount: number
+  /** AI 힌트를 쓸 수 있는지(app.ai-hint.enabled). false면 AI 힌트 버튼을 그리지 않는다 */
+  aiHintEnabled: boolean
+  /** AI 힌트의 벌점(초, app.battle.ai-hint-penalty) */
+  aiHintPenaltySeconds: number
 }
 
 /** 대결이 끝났을 때의 결과. FINISHED와 CANCELLED에서만 있다. */
@@ -192,8 +201,13 @@ export interface BattleView {
   mySubmissions: BattleSubmission[]
   /** 오래된 것부터 */
   opponentSubmissions: OpponentSubmission[]
-  /** 내가 연 힌트, 단계 순서 */
+  /** 내가 연 힌트, 단계 순서. AI 힌트가 있으면 맨 뒤다. 상대가 연 힌트의 글은 오지 않는다 */
   myHints: BattleHint[]
+  /**
+   * 내 AI 힌트 요청이 답을 기다리는 중이면 서버가 그 요청을 받은 시각. 아니면 null. 새로고침한 화면이 "받는 중"과 지난 초를
+   * 보여 주는 데 쓴다. 상대에게는 오지 않는다. 시작하고 AI 제한 시간 + 30초가 지난 요청은 버려진 것으로 보고 null이다.
+   */
+  aiHintRequestedAt: string | null
   result: BattleResult | null
 }
 
@@ -209,6 +223,14 @@ export interface JoinBattleRequest {
 
 /** POST /api/battles/{id}/submissions 요청. 응답은 연습 제출과 같은 CreateSubmissionResponse(202)다. */
 export interface CreateBattleSubmissionRequest {
+  code: string
+}
+
+/**
+ * POST /api/battles/{id}/ai-hint 요청(5단계). 편집기의 지금 코드를 보낸다. 빈 문자열도 되고, 제출처럼 UTF-8로 64KB까지다.
+ * 응답은 BattleHint(level 3, ai: true)이고, AI가 답할 때까지(보통 몇 초, 길면 서버의 app.ai-hint.timeout까지) 오지 않는다.
+ */
+export interface AiHintRequest {
   code: string
 }
 
@@ -228,6 +250,10 @@ export type BattleEvent =
       status: SubmissionStatus
       verdict: Verdict | null
     }
+  /**
+   * 누가 힌트를 열었다. level 3은 AI 힌트이고, 답을 받아 적은 뒤에 한 번만 온다(요청했을 때나 실패했을 때는 오지 않는다).
+   * 힌트의 글은 어느 소식에도 없다.
+   */
   | { type: 'HINT_USED'; battleId: number; userId: number; level: number }
   | {
       type: 'SUBMISSION_RESULT'
