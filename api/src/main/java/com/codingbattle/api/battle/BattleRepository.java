@@ -1,5 +1,6 @@
 package com.codingbattle.api.battle;
 
+import com.codingbattle.api.aihint.AiHintQuestion;
 import com.codingbattle.api.submission.SubmissionStatus;
 import com.codingbattle.common.judge.Verdict;
 import java.sql.ResultSet;
@@ -19,7 +20,9 @@ import org.springframework.stereotype.Repository;
 /**
  * 대결 테이블(battles, battle_participants)과 대결 제출을 읽고 쓰는 SQL. 엔티티 없이 SQL을 그대로 쓴다.
  *
- * <p>잠금과 상태 바꾸기의 약속. 방 만들기, 들어가기, 준비, 제출, 힌트 적기, 나가기는 모두 이렇게 한다(3단계 그대로).
+ * <p>잠금과 상태 바꾸기의 약속. 방 만들기, 들어가기, 준비, 제출, 힌트 적기, 나가기는 모두 이렇게 한다(3단계 그대로). 5단계의
+ * AI 힌트도 요청을 적는 트랜잭션, 답을 적는 트랜잭션, 실패를 적는 트랜잭션이 저마다 이렇게 한다. AI를 기다리는 몇 초는 이
+ * 트랜잭션들 밖이다(AiHintService).
  * <ol>
  *   <li>트랜잭션을 READ COMMITTED로 연다.</li>
  *   <li>맨 먼저 대결 행을 잠근다({@link #lock}, SELECT ... FOR UPDATE). 같은 대결을 바꾸려는 다른 트랜잭션은 여기서
@@ -51,7 +54,13 @@ import org.springframework.stereotype.Repository;
  * 위의 셋째 줄이 지킨다. "못 본 쪽은 그 제출을 채점 중으로 보고 끝내기를 미룰 뿐"이라고 여기면 틀린다. 같은 대결의 채점 결과
  * 둘이 서로를 채점 중으로 본 채 행을 쥐지 않고 둘 다 커밋하면, 둘 다 반영됐는데 아무도 끝내지 않는다(다음 확인까지). 그 틈에
  * 온 기권은 낡은 성적으로 대결을 굳힌다. 힌트는 연 사람이 받을 수 있는 가장 좋은 점수를 올리기만 하고, 힌트를 적은 트랜잭션이
- * 행을 쥔 채 바로 확인한다. 그래도 규칙을 하나로 두려고 올린다.
+ * 행을 쥔 채 바로 확인한다. 그래도 규칙을 하나로 두려고 올린다. 5단계의 AI 힌트를 적는 트랜잭션도 글 힌트와 같은 까닭으로 올린다.
+ *
+ * <p>AI 힌트의 "받는 중" 표시(ai_hint_requested_at)를 적거나 지우는 트랜잭션은 version을 올리지 않는다. 버전 규칙이 지키려는
+ * 것은 끝내기 방법들이 판정에 쓰는 입력(제출, 채점 결과, 힌트를 연 시각, 기권)이다. 이 표시는 참가자 행에 있어 함께 읽히지만
+ * 판정에는 쓰지 않는다(BattleScoring과 FinishRules는 AI 힌트를 연 시각만 본다). 올리면 AI 힌트를 요청하고 실패할 때마다 그사이
+ * 판정한 낙관적 락의 쓰기가 괜히 0행이 되어 다시 읽는다. 성적을 고쳐 쓰는 UPDATE({@link #updateOutcome})는 이 표시를 건드리지
+ * 않으므로, 올리지 않아도 서로 덮어쓰지 않는다. 표시를 적고 지우는 일도 대결 행을 먼저 잠근 뒤에 한다(잠금 순서는 그대로).
  *
  * <p>DB의 DATETIME에는 UTC로 저장한다(application.yml의 connectionTimeZone). 읽을 때도 UTC로 보고 Instant로 바꾼다.
  */
@@ -131,11 +140,15 @@ public class BattleRepository {
                 .update();
     }
 
-    /** 참가자와 닉네임. 방을 만든 사람이 먼저다. */
+    /**
+     * 참가자와 닉네임. 방을 만든 사람이 먼저다. AI 힌트의 글(ai_hint_md)은 읽지 않는다. 끝내기 방법들이 1초마다 이 쿼리를 부르는데
+     * 그 글은 판정에 쓰지 않는다. 화면에 보일 때만 {@link #findAiHintText}로 읽는다.
+     */
     public List<Participant> findParticipants(long battleId) {
         return jdbcClient.sql("""
                         SELECT p.user_id, u.nickname, p.host, p.ready, p.joined_at, p.wrong_count, p.hint1_opened_at,
-                               p.hint2_opened_at, p.solved_at, p.solved_submission_id, p.score_seconds
+                               p.hint2_opened_at, p.ai_hint_requested_at, p.ai_hint_opened_at, p.solved_at,
+                               p.solved_submission_id, p.score_seconds
                         FROM battle_participants p
                         JOIN users u ON u.id = p.user_id
                         WHERE p.battle_id = :battleId
@@ -408,6 +421,86 @@ public class BattleRepository {
                 .update();
     }
 
+    /**
+     * AI 힌트를 받는 중이라고 적는다(요청이 시작한 시각). 아직 AI 힌트를 열지 않았고, 표시가 읽은 값(seen) 그대로일 때만
+     * 바꾼다. seen은 비어 있었거나 버려진 요청의 시각이다. 대결 행을 잠근 트랜잭션이 확인한 뒤에 부르므로 대개 1행이지만, 같은
+     * 사람의 두 요청이 둘 다 적지 못하게 하는 마지막 방어선이다. 바꾼 행 수를 돌려준다.
+     *
+     * @param seen 잠근 뒤에 읽은 표시. 비어 있었으면 null(MySQL의 {@code <=>}는 NULL끼리도 같다고 본다)
+     */
+    public int markAiHintRequested(long battleId, long userId, Instant requestedAt, @Nullable Instant seen) {
+        return jdbcClient.sql("""
+                        UPDATE battle_participants SET ai_hint_requested_at = :requestedAt
+                        WHERE battle_id = :battleId AND user_id = :userId AND ai_hint_opened_at IS NULL
+                          AND ai_hint_requested_at <=> :seen""")
+                .param("requestedAt", requestedAt)
+                .param("battleId", battleId)
+                .param("userId", userId)
+                .param("seen", seen)
+                .update();
+    }
+
+    /**
+     * AI 힌트를 적는다. 연 시각과 글을 적고 받는 중 표시를 지운다. 아직 열지 않았고 받는 중 표시가 이 요청의 것(claimedAt)일
+     * 때만 바꾼다. 바꾼 행 수를 돌려준다.
+     */
+    public int openAiHint(long battleId, long userId, Instant claimedAt, Instant openedAt, String text) {
+        return jdbcClient.sql("""
+                        UPDATE battle_participants
+                        SET ai_hint_opened_at = :openedAt, ai_hint_md = :text, ai_hint_requested_at = NULL
+                        WHERE battle_id = :battleId AND user_id = :userId AND ai_hint_opened_at IS NULL
+                          AND ai_hint_requested_at = :claimedAt""")
+                .param("openedAt", openedAt)
+                .param("text", text)
+                .param("battleId", battleId)
+                .param("userId", userId)
+                .param("claimedAt", claimedAt)
+                .update();
+    }
+
+    /**
+     * AI 힌트를 받는 중 표시를 지운다. 표시가 이 요청의 것(claimedAt)일 때만 지운다. 이 요청이 너무 오래 걸려 다음 요청이 표시를
+     * 덮어썼다면 그 표시는 건드리지 않는다. 바꾼 행 수를 돌려준다.
+     */
+    public int clearAiHintRequest(long battleId, long userId, Instant claimedAt) {
+        return jdbcClient.sql("""
+                        UPDATE battle_participants SET ai_hint_requested_at = NULL
+                        WHERE battle_id = :battleId AND user_id = :userId AND ai_hint_requested_at = :claimedAt""")
+                .param("battleId", battleId)
+                .param("userId", userId)
+                .param("claimedAt", claimedAt)
+                .update();
+    }
+
+    /** 이 사람이 받은 AI 힌트의 글. 아직 없으면 빈 값이다. */
+    public Optional<String> findAiHintText(long battleId, long userId) {
+        return jdbcClient.sql("""
+                        SELECT ai_hint_md FROM battle_participants
+                        WHERE battle_id = :battleId AND user_id = :userId AND ai_hint_md IS NOT NULL""")
+                .param("battleId", battleId)
+                .param("userId", userId)
+                .query(String.class)
+                .optional();
+    }
+
+    /**
+     * 이 사람의 대결 제출 중 채점이 끝난 가장 최근 것(제출 순서로)의 결과. AI 힌트에 넘긴다. 아직 없으면 빈 값이다. 판정, 처음
+     * 틀린 테스트의 번호, 채점기의 설명만 읽는다. 모두 낸 사람이 이미 보는 값이다.
+     */
+    public Optional<AiHintQuestion.LastResult> findLatestJudgedSubmission(long battleId, long userId) {
+        return jdbcClient.sql("""
+                        SELECT verdict, failed_case, message
+                        FROM submissions
+                        WHERE battle_id = :battleId AND user_id = :userId AND status = 'DONE'
+                        ORDER BY submitted_at DESC, id DESC
+                        LIMIT 1""")
+                .param("battleId", battleId)
+                .param("userId", userId)
+                .query((rs, rowNum) -> new AiHintQuestion.LastResult(
+                        Verdict.valueOf(rs.getString("verdict")), rs.getString("failed_case"), rs.getString("message")))
+                .optional();
+    }
+
     /** 제출에서 다시 계산한 성적을 적는다. */
     public void updateOutcome(long battleId, long userId, int wrongCount, @Nullable Instant solvedAt,
             @Nullable Long solvedSubmissionId, @Nullable Integer scoreSeconds) {
@@ -487,7 +580,9 @@ public class BattleRepository {
                 rs.getBoolean("ready"),
                 instant(rs, "joined_at"),
                 rs.getInt("wrong_count"),
-                new HintOpenings(instant(rs, "hint1_opened_at"), instant(rs, "hint2_opened_at")),
+                new HintOpenings(
+                        instant(rs, "hint1_opened_at"), instant(rs, "hint2_opened_at"), instant(rs, "ai_hint_opened_at")),
+                instant(rs, "ai_hint_requested_at"),
                 instant(rs, "solved_at"),
                 rs.getObject("solved_submission_id", Long.class),
                 rs.getObject("score_seconds", Integer.class));

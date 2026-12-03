@@ -68,7 +68,8 @@ final class FinishRules {
      *
      * @param outcome           제출을 훑은 결과({@link BattleScoring#evaluate})
      * @param score             맞혔으면 점수(초). 못 맞혔으면 null
-     * @param bestPossibleScore 못 맞혔다면 지금 바로 맞힐 때 받을 점수(초). 맞혔으면 보지 않는다
+     * @param bestPossibleScore 못 맞혔다면 지금 바로 맞힐 때 받을 점수(초). 지금까지 연 힌트(AI 힌트 포함)의 벌점이 들어 있다.
+     *                          맞혔으면 보지 않는다
      */
     record Standing(long userId, BattleScoring.Outcome outcome, @Nullable Long score, long bestPossibleScore) {
 

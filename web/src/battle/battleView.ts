@@ -18,10 +18,14 @@ import type {
 // 서버에서도 이 값들은 앞으로만 가기 때문이다.
 // - 대결 상태: WAITING → IN_PROGRESS → FINISHING → FINISHED(또는 WAITING → CANCELLED). 뒤로 가지 않는다.
 // - 제출 상태: PENDING → JUDGING → DONE. 판정, 실패한 테스트, 실행 시간은 DONE이 될 때 한 번 정해진다.
-// - 참가자: 준비, 맞힘은 false → true로만. 틀린 수와 연 힌트 수는 늘기만 한다(틀린 수는 맞힐 때까지 앞에서부터 세므로
-//   채점이 끝날수록 늘고, 맞힌 뒤에는 그대로다). 맞힌 시각과 점수는 맞힐 때 한 번 정해진다.
+// - 참가자: 준비, 맞힘, AI 힌트를 받음은 false → true로만. 틀린 수와 연 힌트 수는 늘기만 한다(틀린 수는 맞힐 때까지
+//   앞에서부터 세므로 채점이 끝날수록 늘고, 맞힌 뒤에는 그대로다). 맞힌 시각과 점수는 맞힐 때 한 번 정해진다.
 // - 제출 목록, 연 힌트, 결과는 생기기만 하고 사라지지 않는다.
 // 그래서 늦게 온 옛 스냅숏이나 이미 반영한 이벤트를 다시 합쳐도 뷰가 뒤로 가지 않는다.
+//
+// 하나만 다르다. 내 AI 힌트 요청이 답을 기다리는 중인지(aiHintRequestedAt, 5단계)는 앞으로만 가지 않는다. 기다리다
+// 실패하면 비고, 다시 누르면 다시 생긴다. 그래서 이 값은 더 늦게 만든 스냅숏(serverNow가 늦은 쪽)의 것을 쓴다. 다만 AI
+// 힌트를 받았으면 기다리는 중일 수 없으므로 늘 null로 둔다.
 
 const BATTLE_STATUS_ORDER: Record<BattleStatus, number> = {
   WAITING: 0,
@@ -93,6 +97,7 @@ function mergeParticipant(a: BattleParticipant, b: BattleParticipant): BattlePar
     ready: a.ready || b.ready,
     wrongCount: Math.max(a.wrongCount, b.wrongCount),
     hintsUsed: Math.max(a.hintsUsed, b.hintsUsed),
+    aiHintUsed: a.aiHintUsed || b.aiHintUsed,
     solved: a.solved || b.solved,
     solvedAt: b.solvedAt ?? a.solvedAt,
     scoreSeconds: b.scoreSeconds ?? a.scoreSeconds,
@@ -115,6 +120,35 @@ function mergeHints(current: readonly BattleHint[], incoming: readonly BattleHin
 }
 
 /**
+ * AI 힌트의 단계. 서버의 HintOpenings.AI_LEVEL(글 힌트 단계 수 2 + 1)과 같다. HINT_USED 소식과 BattleHint의 level이 이
+ * 값이면 AI 힌트다.
+ */
+export const AI_HINT_LEVEL = 3
+
+/** 내가 받은 AI 힌트. 아직 없으면 null */
+export function myAiHint(view: BattleView): BattleHint | null {
+  return view.myHints.find((hint) => hint.ai) ?? null
+}
+
+/** 내가 연 글 힌트. 단계 순서 */
+export function myWrittenHints(view: BattleView): BattleHint[] {
+  return view.myHints.filter((hint) => !hint.ai)
+}
+
+/**
+ * AI 힌트를 받은 참가자. AI 힌트는 글 힌트를 모두 연 뒤에만 받으므로 연 힌트 수는 이 문제의 글 힌트 수 + 1이다.
+ * 단계(3)를 그대로 수로 쓰지 않는 것은 글 힌트가 둘보다 적은 문제도 있을 수 있어서다(서버의 HintOpenings).
+ */
+function withAiHint(participant: BattleParticipant, rules: BattleRules): BattleParticipant {
+  return { ...participant, aiHintUsed: true, hintsUsed: Math.max(participant.hintsUsed, rules.hintCount + 1) }
+}
+
+/** incoming이 current보다 먼저 만든 스냅숏이 아니면 true. serverNow를 읽지 못하면 받은 것을 새것으로 본다. */
+function isNotOlder(incoming: BattleView, current: BattleView): boolean {
+  return !(Date.parse(incoming.serverNow) < Date.parse(current.serverNow))
+}
+
+/**
  * 서버에서 받은 뷰(GET 응답, 준비·나가기·기권의 응답)를 지금 뷰에 합친다. 늦게 도착한 옛 응답이어도 뷰가 뒤로 가지 않는다.
  * 다른 대결의 뷰면 받은 것을 그대로 쓴다.
  */
@@ -122,23 +156,39 @@ export function mergeView(current: BattleView | null, incoming: BattleView): Bat
   if (current === null || current.id !== incoming.id) {
     return incoming
   }
+  const newer = isNotOlder(incoming, current) ? incoming : current
+  const me = mergeParticipant(current.me, incoming.me)
+  const myHints = mergeHints(current.myHints, incoming.myHints)
+  const aiHintReceived = me.aiHintUsed || myHints.some((hint) => hint.ai)
   return {
     ...incoming,
     status: laterStatus(current.status, incoming.status),
     startsAt: incoming.startsAt ?? current.startsAt,
     endsAt: incoming.endsAt ?? current.endsAt,
-    me: mergeParticipant(current.me, incoming.me),
+    // 어느 스냅숏이 더 늦게 만든 것인지 가리는 기준이라 뒤로 돌리지 않는다.
+    serverNow: newer.serverNow,
+    me,
     opponent: mergeOpponent(current.opponent, incoming.opponent),
     mySubmissions: mergeById(current.mySubmissions, incoming.mySubmissions, mergeMySubmission),
     opponentSubmissions: mergeById(current.opponentSubmissions, incoming.opponentSubmissions, mergeOpponentSubmission),
-    myHints: mergeHints(current.myHints, incoming.myHints),
+    myHints,
+    // 앞으로만 가는 값이 아니라서 더 늦게 만든 스냅숏의 것을 쓴다(위의 설명).
+    aiHintRequestedAt: aiHintReceived ? null : newer.aiHintRequestedAt,
     // 이벤트로 채운 결과는 끝난 시각이 어림값이다(applyEvent의 BATTLE_FINISHED). 서버가 준 값이 있으면 그것을 쓴다.
     result: incoming.result ?? current.result,
   }
 }
 
-/** 내가 연 힌트(POST 응답)를 뷰에 더한다. */
+/** 내가 연 힌트(POST 응답)를 뷰에 더한다. AI 힌트면 답을 받았으니 기다리는 중 표시도 지운다. */
 export function addHint(view: BattleView, hint: BattleHint): BattleView {
+  if (hint.ai) {
+    return {
+      ...view,
+      me: withAiHint(view.me, view.rules),
+      myHints: mergeHints(view.myHints, [hint]),
+      aiHintRequestedAt: null,
+    }
+  }
   return {
     ...view,
     me: { ...view.me, hintsUsed: Math.max(view.me.hintsUsed, hint.level) },
@@ -195,6 +245,7 @@ export function applyEvent(view: BattleView, event: BattleEvent, serverNowMs: nu
         ready: false,
         wrongCount: 0,
         hintsUsed: 0,
+        aiHintUsed: false,
         solved: false,
         solvedAt: null,
         scoreSeconds: null,
@@ -251,16 +302,21 @@ export function applyEvent(view: BattleView, event: BattleEvent, serverNowMs: nu
     }
 
     case 'HINT_USED': {
-      const next = updateParticipant(view, event.userId, (participant) => ({
-        ...participant,
-        hintsUsed: Math.max(participant.hintsUsed, event.level),
-      }))
+      const ai = event.level === AI_HINT_LEVEL
+      const next = updateParticipant(view, event.userId, (participant) =>
+        ai
+          ? withAiHint(participant, view.rules)
+          : { ...participant, hintsUsed: Math.max(participant.hintsUsed, event.level) },
+      )
       if (next === null) {
         return { view, refresh: true }
       }
-      // 내가 연 힌트의 글은 POST 응답으로 받는다. 다른 탭에서 같은 닉네임으로 열었으면 글이 없으니 다시 받는다.
-      const missingMyHint = event.userId === view.me.userId && !view.myHints.some((hint) => hint.level === event.level)
-      return { view: next, refresh: missingMyHint }
+      const mine = event.userId === view.me.userId
+      // 내가 연 힌트의 글은 POST 응답으로 받는다. 다른 탭에서 같은 닉네임으로 열었거나, 새로고침하기 전에 보낸 AI 힌트
+      // 요청의 답이 적혔으면 이 탭에는 글이 없으니 다시 받는다.
+      const missingMyHint = mine && !view.myHints.some((hint) => hint.level === event.level)
+      // 내 AI 힌트가 적혔으니 더는 답을 기다리는 중이 아니다.
+      return { view: mine && ai ? { ...next, aiHintRequestedAt: null } : next, refresh: missingMyHint }
     }
 
     case 'SUBMISSION_RESULT': {
@@ -345,36 +401,48 @@ export function nextPhaseChangeAt(view: BattleView, serverNowMs: number): number
   return boundaries.length === 0 ? null : Math.min(...boundaries)
 }
 
-/** 힌트를 hintsUsed개 열었을 때 더해지는 벌점의 합(초). 1단계부터 차례로 연다. */
-export function hintPenaltyTotal(rules: BattleRules, hintsUsed: number): number {
-  return rules.hintPenaltySeconds.slice(0, hintsUsed).reduce((sum, seconds) => sum + seconds, 0)
+/** 참가자가 연 글 힌트 수. hintsUsed는 AI 힌트까지 센 수라서 AI 힌트를 받았으면 하나 뺀다. */
+export function writtenHintsUsed(participant: BattleParticipant): number {
+  return Math.max(0, participant.hintsUsed - (participant.aiHintUsed ? 1 : 0))
+}
+
+/**
+ * 참가자가 지금까지 연 힌트의 벌점 합(초). 글 힌트는 1단계부터 차례로 열고, AI 힌트는 글 힌트를 모두 연 뒤에 받는다.
+ * 아직 못 맞힌 사람의 "지금 맞히면 받을 점수"에 쓴다. 맞힌 사람의 점수는 서버가 정한다(정답을 낸 뒤에 연 힌트는 빠진다).
+ */
+export function hintPenaltyTotal(rules: BattleRules, participant: BattleParticipant): number {
+  const written = rules.hintPenaltySeconds
+    .slice(0, writtenHintsUsed(participant))
+    .reduce((sum, seconds) => sum + seconds, 0)
+  return written + (participant.aiHintUsed ? rules.aiHintPenaltySeconds : 0)
 }
 
 /**
  * 아직 못 맞힌 참가자가 지금 맞히면 받을 점수(초). 서버의 점수 계산과 같다.
- * 시작한 뒤 지난 초(내림) + 틀린 수 × 틀린 벌점 + 지금까지 연 힌트의 벌점.
+ * 시작한 뒤 지난 초(내림) + 틀린 수 × 틀린 벌점 + 지금까지 연 힌트(AI 힌트 포함)의 벌점.
  * 틀린 수는 채점이 끝난 앞쪽 제출까지만 센 값이라, 채점 중인 제출이 틀리면 늘어난다.
  */
 export function scoreIfSolvedAt(view: BattleView, participant: BattleParticipant, serverNowMs: number): number {
   const startsAt = view.startsAt === null ? serverNowMs : Date.parse(view.startsAt)
   const elapsedSeconds = Math.max(0, Math.floor((serverNowMs - startsAt) / 1000))
   return (
-    elapsedSeconds +
-    participant.wrongCount * view.rules.wrongPenaltySeconds +
-    hintPenaltyTotal(view.rules, participant.hintsUsed)
+    elapsedSeconds + participant.wrongCount * view.rules.wrongPenaltySeconds + hintPenaltyTotal(view.rules, participant)
   )
 }
 
 /**
- * 지금 다음 힌트를 열면 그 요청이 대결을 바로 끝내고 내가 지는지. 서버는 힌트를 연 요청에서 곧바로 조기 종료
- * (OPPONENT_CANNOT_WIN)를 확인하므로, 그 조건을 새 힌트의 벌점까지 넣어 똑같이 따진다. 상대가 이미 맞혔고, 나는 못
- * 맞혔고, 내 제출 중 채점 중인 것이 없고(있으면 서버가 그 결과를 기다린다), 지금 맞혀도 받을 점수에 다음 힌트의 벌점을
- * 더한 값이 상대 점수 이상이면 true다. 점수가 같으면 먼저 맞힌 상대가 이기므로 "이상"이다.
- * 서버가 다음에 여는 힌트는 지금까지 연 수 + 1단계다.
+ * 지금 penaltySeconds만큼의 벌점이 붙은 힌트를 열면 그 요청이 대결을 바로 끝내고 내가 지는지. 서버는 힌트를 적은 요청에서
+ * 곧바로 조기 종료(OPPONENT_CANNOT_WIN)를 확인하므로, 그 조건을 새 힌트의 벌점까지 넣어 똑같이 따진다. 상대가 이미 맞혔고,
+ * 나는 못 맞혔고, 내 제출 중 채점 중인 것이 없고(있으면 서버가 그 결과를 기다린다), 지금 맞혀도 받을 점수에 새 힌트의
+ * 벌점을 더한 값이 상대 점수 이상이면 true다. 점수가 같으면 먼저 맞힌 상대가 이기므로 "이상"이다.
+ *
+ * 글 힌트는 다음 단계의 벌점을, AI 힌트는 AI 힌트의 벌점을 넣는다. 서버는 AI 힌트를 답이 온 때 적고 그때 확인한다. 그래서
+ * AI 힌트는 물을 때 false여도 답을 기다리는 사이 시간이 흘러 true가 될 수 있다(묻는 말이 그렇게 알린다).
  *
  * @param serverNowMs 지금 서버 시각의 어림값(이 컴퓨터 시각 + 시계 차이)
+ * @param penaltySeconds 열려는 힌트의 벌점(초)
  */
-export function openingHintEndsBattle(view: BattleView, serverNowMs: number): boolean {
+export function openingHintEndsBattle(view: BattleView, serverNowMs: number, penaltySeconds: number): boolean {
   const { me, opponent } = view
   if (opponent === null || !opponent.solved || opponent.scoreSeconds === null || me.solved) {
     return false
@@ -382,8 +450,7 @@ export function openingHintEndsBattle(view: BattleView, serverNowMs: number): bo
   if (view.mySubmissions.some((submission) => submission.status !== 'DONE')) {
     return false
   }
-  const withNextHint = { ...me, hintsUsed: me.hintsUsed + 1 }
-  return scoreIfSolvedAt(view, withNextHint, serverNowMs) >= opponent.scoreSeconds
+  return scoreIfSolvedAt(view, me, serverNowMs) + penaltySeconds >= opponent.scoreSeconds
 }
 
 /** 시작 시각부터 time까지 지난 초(내림). 맞힌 시각, 제출 시각을 "12:34"처럼 보여 줄 때 쓴다. */

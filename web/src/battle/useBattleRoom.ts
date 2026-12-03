@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { forfeitBattle, getBattle, leaveBattle, openBattleHint, readyBattle, submitBattleCode } from '../api/battles.ts'
+import {
+  forfeitBattle,
+  getBattle,
+  leaveBattle,
+  openBattleHint,
+  readyBattle,
+  requestBattleAiHint,
+  submitBattleCode,
+} from '../api/battles.ts'
 import { getSubmission, toApiError } from '../api/client.ts'
 import type { CreateSubmissionResponse } from '../api/types.ts'
 import { initialRoomState, roomPhase, roomReducer } from './battleRoomState.ts'
@@ -18,7 +26,7 @@ const TIMER_SLACK_MS = 20
  *    어디로도 오지 않기 때문이다. 서버가 그 GET과 구독을 처리하는 순서까지는 정할 수 없어서 틈이 아주 좁아질 뿐이고,
  *    그 틈에 빠진 소식은 대개 다음 소식이 메운다(3). 뷰는 앞으로만 가게 합치므로(battleView.ts) 몇 번을 받아도 안전하다.
  * 3. 소식이 오면 뷰에 반영한다. 소식만으로 다 알 수 없을 때(채점이 끝나 점수가 바뀌었다 등)는 뷰를 다시 받는다.
- * 4. 준비, 나가기, 제출, 힌트, 기권은 REST로 보낸다. 에러는 부른 쪽에서 보여 준다.
+ * 4. 준비, 나가기, 제출, 힌트, AI 힌트, 기권은 REST로 보낸다. 에러는 부른 쪽에서 보여 준다.
  *
  * 방마다 새로 마운트해서 써야 한다(key={battleId}).
  */
@@ -156,6 +164,27 @@ export function useBattleRoom(battleId: number) {
   }, [battleId, send])
 
   /**
+   * AI 힌트를 요청한다(5단계). code는 편집기의 지금 코드다. AI가 답할 때까지 끝나지 않는다. 그동안 들어온 소식과 다시 받은
+   * 뷰는 그대로 반영된다. 받은 힌트는 글 힌트처럼 뷰에 더한다(addHint가 받는 중 표시도 지운다).
+   * 실패하면 뷰를 다시 받는다. 기다리는 사이 받은 뷰는 아직 받는 중이라고 하고 있을 수 있고, 서버에 닿지 못한 실패라면
+   * 서버가 힌트를 적었는지도 다시 받아야 안다. 409는 send가 이미 다시 받게 했다.
+   */
+  const requestAiHint = useCallback(
+    async (code: string) => {
+      try {
+        const hint = await send(() => requestBattleAiHint(battleId, code))
+        dispatch({ type: 'hintOpened', hint, now: Date.now() })
+      } catch (error) {
+        if (toApiError(error).status !== 409) {
+          dispatch({ type: 'refresh' })
+        }
+        throw error
+      }
+    },
+    [battleId, send],
+  )
+
+  /**
    * 코드를 낸다. 목록과 결과는 WebSocket 소식으로 채워진다. 결과 상자가 어느 제출을 보여 주는지를 방 상태에도 알려,
    * 상자가 읽지 않는 판정을 알림 영역이 읽게 한다(battleRoomState.ts의 resultBox). 대결 화면(BattleArena)이 이 함수를
    * 부르는 앞뒤에서 상자의 상태를 같은 순서로 바꾼다.
@@ -206,6 +235,7 @@ export function useBattleRoom(battleId: number) {
     leave,
     forfeit,
     openHint,
+    requestAiHint,
     submit,
     loadMessage,
     refresh,

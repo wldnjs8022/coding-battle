@@ -178,7 +178,7 @@ class BattleEndToEndTest {
         at(startsAt, 30);
         Response hint = host.post(battle + "/hints", null);
         assertThat(hint.status()).isEqualTo(200);
-        assertThat(hint.json()).isEqualTo(Map.of("level", 1, "text", firstHint, "penaltySeconds", 180));
+        assertThat(hint.json()).isEqualTo(Map.of("level", 1, "text", firstHint, "penaltySeconds", 180, "ai", false));
         for (Tab tab : List.of(host, guest)) {
             assertThat(tab.topic().awaitReceived("HINT_USED", 1)).containsExactly(Map.of(
                     "type", "HINT_USED", "battleId", (int) battleId, "userId", (int) host.userId(), "level", 1));
@@ -281,7 +281,8 @@ class BattleEndToEndTest {
                 .containsExactly(
                         tuple((int) guestWrong, "WA"),
                         tuple((int) guestAccepted, "AC"));
-        assertThat(list(hostView, "myHints")).containsExactly(Map.of("level", 1, "text", firstHint, "penaltySeconds", 180));
+        assertThat(list(hostView, "myHints"))
+                .containsExactly(Map.of("level", 1, "text", firstHint, "penaltySeconds", 180, "ai", false));
 
         Map<String, Object> guestView = guest.get(battle).json();
         assertThat(guestView).containsEntry("result", hostView.get("result"));
@@ -369,6 +370,7 @@ class BattleEndToEndTest {
         expected.put("ready", true);
         expected.put("wrongCount", wrongCount);
         expected.put("hintsUsed", hintsUsed);
+        expected.put("aiHintUsed", false);
         expected.put("solved", true);
         expected.put("solvedAt", solvedAt);
         expected.put("scoreSeconds", scoreSeconds);

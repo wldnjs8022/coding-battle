@@ -7,12 +7,14 @@ import type { ApiState } from '../api/useApi.ts'
 import { ProblemLimits } from '../components/ProblemLimits.tsx'
 import { LazyCodeEditor } from '../editor/LazyCodeEditor.tsx'
 import { useBattleDraft } from '../editor/useDraft.ts'
+import { AiHintPanel } from './AiHintPanel.tsx'
 import { MyScore, RemainingTime } from './BattleClock.tsx'
 import { HintBox, MySubmissionList, OpponentPanel } from './BattlePanels.tsx'
 import { BattleResultBox, type BattleSubmitState } from './BattleResultBox.tsx'
-import { formatClock, formatDuration } from './battleText.ts'
-import { openingHintEndsBattle } from './battleView.ts'
+import { formatClock, formatDuration, hintCountText } from './battleText.ts'
+import { myWrittenHints, openingHintEndsBattle } from './battleView.ts'
 import { useFocusIfLost } from './useFocusIfLost.ts'
+import { readServerNow } from './useServerNow.ts'
 
 interface BattleArenaProps {
   view: BattleView
@@ -23,7 +25,11 @@ interface BattleArenaProps {
   messages: Readonly<Record<number, string | null>>
   onSubmit: (code: string) => Promise<CreateSubmissionResponse>
   onOpenHint: () => Promise<void>
+  /** AI 힌트를 요청한다(5단계). AI가 답할 때까지 끝나지 않는다. 그동안에도 이 화면의 다른 일은 그대로 된다. */
+  onRequestAiHint: (code: string) => Promise<void>
   onForfeit: () => Promise<void>
+  /** 뷰를 서버에서 다시 받는다. */
+  onRefresh: () => void
   loadMessage: (submissionId: number, signal: AbortSignal) => Promise<void>
 }
 
@@ -32,7 +38,19 @@ interface BattleArenaProps {
  * 좁은 화면에서는 위아래로 쌓는다(문제 화면과 같은 .problem-page).
  */
 export function BattleArena(props: BattleArenaProps) {
-  const { view, offsetMs, problem, nickname, messages, onSubmit, onOpenHint, onForfeit, loadMessage } = props
+  const {
+    view,
+    offsetMs,
+    problem,
+    nickname,
+    messages,
+    onSubmit,
+    onOpenHint,
+    onRequestAiHint,
+    onForfeit,
+    onRefresh,
+    loadMessage,
+  } = props
   // 대결의 코드는 대결마다 따로 저장한다(useDraft.ts). 이 화면은 대결마다 새로 마운트된다(BattleRoomPage의 key).
   const [code, saveDraft] = useBattleDraft(nickname, view.id)
   // await 뒤에서 code 변수를 읽으면 클릭했을 때의 값이다. 붙여 넣자마자 누른 제출도 방금 넣은 코드를 보내도록 ref에 둔다.
@@ -61,6 +79,11 @@ export function BattleArena(props: BattleArenaProps) {
     } catch (error) {
       setSubmit({ phase: 'failed', error: toApiError(error) })
     }
+  }
+
+  /** AI 힌트를 요청한다. 묻는 창을 닫은 뒤에 부르므로, 그때 편집기에 있는 코드(제출과 같은 ref)를 보낸다. */
+  function requestAiHint(): Promise<void> {
+    return onRequestAiHint(latestCode.current)
   }
 
   return (
@@ -110,7 +133,13 @@ export function BattleArena(props: BattleArenaProps) {
             </button>
           </div>
           <BattleResultBox view={view} submit={submit} messages={messages} loadMessage={loadMessage} />
-          <HintPanel view={view} offsetMs={offsetMs} onOpenHint={onOpenHint} />
+          <HintPanel
+            view={view}
+            offsetMs={offsetMs}
+            onOpenHint={onOpenHint}
+            onRequestAiHint={requestAiHint}
+            onRefresh={onRefresh}
+          />
           <MySubmissionList view={view} />
           <OpponentPanel view={view} />
         </section>
@@ -160,7 +189,7 @@ function OpponentStat({ opponent }: { opponent: BattleParticipant }) {
         {solved && opponent.scoreSeconds !== null ? formatClock(opponent.scoreSeconds) : '풀이 중'}
       </span>
       <span className="battle-stat-note">
-        {solved ? '맞혔어요' : `틀린 제출 ${opponent.wrongCount}번 · 힌트 ${opponent.hintsUsed}개`}
+        {solved ? '맞혔어요' : `틀린 제출 ${opponent.wrongCount}번 · 힌트 ${hintCountText(opponent)}`}
       </span>
     </div>
   )
@@ -201,34 +230,31 @@ function ForfeitButton({ onForfeit }: { onForfeit: () => Promise<void> }) {
   )
 }
 
-/**
- * 지금 서버 시각의 어림값(ms) = 이 컴퓨터 시각 + 시계 차이. 버튼을 눌렀을 때처럼 이벤트를 처리하는 중에만 부른다.
- * 렌더링 중에 부르면 그릴 때마다 값이 달라진다(매초 바뀌는 숫자는 useServerNow가 따로 그린다).
- */
-function readServerNow(offsetMs: number): number {
-  return Date.now() + offsetMs
-}
-
 interface HintPanelProps {
   view: BattleView
   offsetMs: number
   onOpenHint: () => Promise<void>
+  /** AI 힌트를 요청한다. 편집기의 지금 코드를 함께 보낸다. */
+  onRequestAiHint: () => Promise<void>
+  onRefresh: () => void
 }
 
 /**
- * 힌트. 열기 전에는 벌점을 보여 주고 한 번 더 묻는다. 연 힌트의 글은 마크다운으로 보여 준다.
+ * 힌트. 글 힌트(1, 2단계)는 여기서, 5단계에서 더한 AI 힌트는 그 아래 AiHintPanel이 맡는다.
+ * 글 힌트는 열기 전에 벌점을 보여 주고 한 번 더 묻는다. 연 힌트의 글은 마크다운으로 보여 준다.
  * 1단계부터 차례로 연다. 맞힌 뒤에는 열 수 없다(서버도 ALREADY_SOLVED로 거절한다).
  * 상대가 이미 맞혔으면 힌트의 벌점 때문에 대결이 그 자리에서 끝나고 질 수 있다(조기 종료). 그때는 묻는 말이 그렇게
  * 된다고 알린다.
  */
-function HintPanel({ view, offsetMs, onOpenHint }: HintPanelProps) {
+function HintPanel({ view, offsetMs, onOpenHint, onRequestAiHint, onRefresh }: HintPanelProps) {
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // 힌트를 연 직후에만 새 힌트로 포커스를 옮긴다. 마지막 힌트를 열면 버튼이 사라져 포커스가 갈 곳을 잃기 때문이다.
   const justOpened = useRef(false)
   const lastHintRef = useRef<HTMLDivElement>(null)
-  const { rules, myHints, me } = view
-  const nextLevel = myHints.length + 1
+  const { rules, me } = view
+  const writtenHints = myWrittenHints(view)
+  const nextLevel = writtenHints.length + 1
   const nextPenalty = rules.hintPenaltySeconds.at(nextLevel - 1)
   const canOpen = !me.solved && nextLevel <= rules.hintCount && nextPenalty !== undefined
 
@@ -237,12 +263,12 @@ function HintPanel({ view, offsetMs, onOpenHint }: HintPanelProps) {
       justOpened.current = false
       lastHintRef.current?.focus()
     }
-  }, [myHints.length])
+  }, [writtenHints.length])
 
   /** serverNowMs(서버 시각의 어림값)에 열면 대결이 바로 끝나고 지는 경우의 묻는 말. 그런 경우가 아니면 null. */
   function endingQuestion(penaltySeconds: number, serverNowMs: number): string | null {
     const opponentScore = view.opponent?.scoreSeconds ?? null
-    if (opponentScore === null || !openingHintEndsBattle(view, serverNowMs)) {
+    if (opponentScore === null || !openingHintEndsBattle(view, serverNowMs, penaltySeconds)) {
       return null
     }
     return (
@@ -286,13 +312,15 @@ function HintPanel({ view, offsetMs, onOpenHint }: HintPanelProps) {
       <h2 id="hint-title" className="section-title">
         힌트
       </h2>
-      {rules.hintCount === 0 && <p className="muted">이 문제에는 힌트가 없어요.</p>}
-      {myHints.map((hint, index) => (
+      {rules.hintCount === 0 && (
+        <p className="muted">{rules.aiHintEnabled ? '이 문제에는 글 힌트가 없어요.' : '이 문제에는 힌트가 없어요.'}</p>
+      )}
+      {writtenHints.map((hint, index) => (
         <HintBox
           key={hint.level}
           hint={hint}
           showPenalty
-          ref={index === myHints.length - 1 ? lastHintRef : undefined}
+          ref={index === writtenHints.length - 1 ? lastHintRef : undefined}
         />
       ))}
       {canOpen && (
@@ -305,6 +333,7 @@ function HintPanel({ view, offsetMs, onOpenHint }: HintPanelProps) {
           {error}
         </p>
       )}
+      <AiHintPanel view={view} offsetMs={offsetMs} onRequest={onRequestAiHint} onRefresh={onRefresh} />
     </section>
   )
 }

@@ -14,13 +14,13 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * 제출을 오래된 것부터 훑어 성적을 매기는 규칙(BattleScoring)을 하나씩 확인한다. Spring도 DB도 없이 제출 목록만 넣는다.
- * 벌점은 실제 설정과 같은 값(틀림 300초, 힌트 180초와 420초)이다.
+ * 벌점은 실제 설정과 같은 값(틀림 300초, 힌트 180초와 420초, AI 힌트 600초)이다.
  */
 class BattleScoringTest {
 
     private static final Instant STARTS_AT = Instant.parse("2026-12-02T10:00:00Z");
 
-    private final BattleScoring scoring = new BattleScoring(300, List.of(180L, 420L));
+    private final BattleScoring scoring = new BattleScoring(300, List.of(180L, 420L), 600);
 
     private final List<BattleSubmission> submissions = new ArrayList<>();
 
@@ -119,7 +119,7 @@ class BattleScoringTest {
     void scoreIsWholeSecondsSinceTheStartPlusPenalties() {
         // 2분 30.9초에 맞혔다. 초 아래는 버린다. 틀린 제출 2개(600초), 정답 전에 연 1단계 힌트(180초).
         Outcome solved = new Outcome(2, 9L, STARTS_AT.plusMillis(150_900), false);
-        HintOpenings hints = new HintOpenings(at(40), null);
+        HintOpenings hints = new HintOpenings(at(40), null, null);
 
         assertThat(scoring.score(STARTS_AT, solved, hints)).isEqualTo(150 + 600 + 180);
     }
@@ -130,17 +130,41 @@ class BattleScoringTest {
         // 정답을 낸 바로 그 시각에 연 힌트는 든다("그 시각이거나 그 전").
         Outcome solved = new Outcome(0, 3L, at(100), false);
 
-        assertThat(scoring.score(STARTS_AT, solved, new HintOpenings(at(100), at(101)))).isEqualTo(100 + 180);
-        assertThat(scoring.score(STARTS_AT, solved, new HintOpenings(at(50), at(100)))).isEqualTo(100 + 180 + 420);
+        assertThat(scoring.score(STARTS_AT, solved, new HintOpenings(at(100), at(101), null))).isEqualTo(100 + 180);
+        assertThat(scoring.score(STARTS_AT, solved, new HintOpenings(at(50), at(100), null))).isEqualTo(100 + 180 + 420);
     }
 
     @Test
     void bestPossibleScoreIsWhatTheyWouldGetIfTheySolvedItRightNow() {
         // 지금 5분 0.5초. 틀린 제출 1개, 힌트 둘을 모두 열었다.
-        HintOpenings hints = new HintOpenings(at(10), at(20));
+        HintOpenings hints = new HintOpenings(at(10), at(20), null);
 
         assertThat(scoring.bestPossibleScore(STARTS_AT, STARTS_AT.plusMillis(300_500), 1, hints))
                 .isEqualTo(300 + 300 + 180 + 420);
+    }
+
+    /**
+     * AI 힌트도 같은 규칙이다. 연 시각은 답을 받아 적은 때라서, 정답을 100초에 내고 105초에 AI 힌트를 받았다면(요청은 90초에
+     * 했어도) 점수에 들지 않는다. 정답을 내기 전에 받은 AI 힌트는 600초가 든다.
+     */
+    @Test
+    void theAiHintCountsOnlyIfItArrivedBeforeTheAcceptedSubmission() {
+        Outcome solved = new Outcome(0, 3L, at(100), false);
+
+        assertThat(scoring.score(STARTS_AT, solved, new HintOpenings(at(10), at(20), at(105)))).isEqualTo(100 + 180 + 420);
+        assertThat(scoring.score(STARTS_AT, solved, new HintOpenings(at(10), at(20), at(100))))
+                .isEqualTo(100 + 180 + 420 + 600);
+    }
+
+    /** AI 힌트를 받은 사람이 지금 맞혀도 받을 점수에는 AI 힌트의 벌점이 든다. 조기 종료(OPPONENT_CANNOT_WIN)가 이 값을 본다. */
+    @Test
+    void theAiHintRaisesTheBestPossibleScore() {
+        HintOpenings hints = new HintOpenings(at(10), at(20), at(30));
+
+        assertThat(scoring.bestPossibleScore(STARTS_AT, at(40), 0, hints)).isEqualTo(40 + 180 + 420 + 600);
+        assertThat(hints.count()).isEqualTo(3);
+        assertThat(hints.writtenCount()).isEqualTo(2);
+        assertThat(hints.openedAt(HintOpenings.AI_LEVEL)).isEqualTo(at(30));
     }
 
     @Test

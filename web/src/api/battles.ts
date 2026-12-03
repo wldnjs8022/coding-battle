@@ -1,5 +1,6 @@
 import { apiFetch, type ApiError } from './client.ts'
 import type {
+  AiHintRequest,
   BattleHint,
   BattleView,
   CreateBattleRequest,
@@ -39,9 +40,20 @@ export function submitBattleCode(id: number, code: string): Promise<CreateSubmis
   return apiFetch<CreateSubmissionResponse>(`/api/battles/${id}/submissions`, { method: 'POST', body })
 }
 
-/** 다음 단계 힌트를 연다. 연 힌트의 벌점이 점수에 더해진다. */
+/** 다음 단계 글 힌트를 연다. 연 힌트의 벌점이 점수에 더해진다. */
 export function openBattleHint(id: number): Promise<BattleHint> {
   return apiFetch<BattleHint>(`/api/battles/${id}/hints`, { method: 'POST' })
+}
+
+/**
+ * 5단계의 AI 힌트를 받는다. 글 힌트를 모두 연 뒤에 한 번 받을 수 있고, 편집기의 지금 코드를 함께 보낸다.
+ * 서버는 AI가 답할 때까지(보통 몇 초, 길면 app.ai-hint.timeout까지) 답하지 않는다. 브라우저의 fetch와 개발 서버의 프록시에는
+ * 그보다 짧은 제한 시간이 없어서 그대로 기다린다. 벌점은 답을 받아 적은 때 더해진다. AI가 실패하면 503(AI_HINT_FAILED)이고
+ * 벌점은 없다.
+ */
+export function requestBattleAiHint(id: number, code: string): Promise<BattleHint> {
+  const body: AiHintRequest = { code }
+  return apiFetch<BattleHint>(`/api/battles/${id}/ai-hint`, { method: 'POST', body })
 }
 
 /**

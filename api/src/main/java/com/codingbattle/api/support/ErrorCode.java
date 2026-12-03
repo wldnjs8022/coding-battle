@@ -32,6 +32,15 @@ public enum ErrorCode {
     // 끝내기 방법이 낙관적 락(app.battle.finish-strategy: OPTIMISTIC)일 때, 기권이 같은 대결의 다른 쓰기와 계속 부딪혀 정한
     // 횟수만큼 해 보고도 끝내지 못했다. 대결은 그대로이니 다시 누르면 된다.
     BATTLE_BUSY(HttpStatus.CONFLICT, "다른 요청과 겹쳐서 처리하지 못했어요. 다시 시도해 주세요."),
+    // 5단계: AI 힌트(POST /api/battles/{id}/ai-hint). 꺼져 있다(app.ai-hint.enabled=false).
+    AI_HINT_DISABLED(HttpStatus.CONFLICT, "AI 힌트를 쓸 수 없어요."),
+    // AI 힌트는 문제의 글 힌트(1, 2단계)를 모두 연 뒤에 받는다. 힌트가 하나뿐인 문제도 있을 수 있어서 "두 개"라고 하지 않는다.
+    AI_HINT_NOT_YET(HttpStatus.CONFLICT, "앞 단계 힌트를 모두 먼저 열어야 해요."),
+    // 같은 사람의 AI 힌트 요청이 이미 답을 기다리고 있다. 그 답이 오면 화면에 보인다.
+    AI_HINT_PENDING(HttpStatus.CONFLICT, "AI 힌트를 받고 있어요. 잠시 기다려 주세요."),
+    // AI가 제한 시간 안에 답하지 않았거나, 에러로 답했거나, 거절했거나, 쓸 수 없는 답(코드뿐인 답 등)을 줬다. 아무것도 적지
+    // 않았으므로 벌점도 없다. 서버 쪽(AI) 사정이라 503이고, 다시 누르면 된다.
+    AI_HINT_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "AI 힌트를 받지 못했어요. 벌점은 매기지 않았어요. 다시 시도해 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "응답은 JSON으로만 보낼 수 있어요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문은 JSON으로 보내 주세요."),

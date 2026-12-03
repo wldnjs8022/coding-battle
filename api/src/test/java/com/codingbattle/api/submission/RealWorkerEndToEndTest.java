@@ -62,9 +62,10 @@ import tools.jackson.databind.json.JsonMapper;
  * (gradle.properties의 org.gradle.caching=true). 어느 쪽이든 워커를 띄우지도 죽이지도 않고 BUILD SUCCESSFUL이 나온다.
  * FROM-CACHE일 때 보이는 워커 로그는 캐시에 넣어 둔 지난 실행의 것이다.
  */
+// AI 힌트는 쓰지 않는다. 환경 변수로 켜 두었어도 진짜 Claude 클라이언트를 만들지 않게 끈다(IntegrationTest와 같다).
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = "app.problems.dir=" + RealWorkerEndToEndTest.PROBLEMS_DIR)
+        properties = {"app.problems.dir=" + RealWorkerEndToEndTest.PROBLEMS_DIR, "app.ai-hint.enabled=false"})
 @Import({TestcontainersConfiguration.class, RealWorkerEndToEndTest.CountJudgedEvents.class})
 class RealWorkerEndToEndTest {
 

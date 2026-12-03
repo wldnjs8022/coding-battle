@@ -20,7 +20,10 @@ import org.jspecify.annotations.Nullable;
  * @param opponent            상대. 아직 들어오지 않았으면 null
  * @param mySubmissions       내 대결 제출. 오래된 것부터
  * @param opponentSubmissions 상대의 대결 제출. 오래된 것부터
- * @param myHints             내가 연 힌트. 단계 순서
+ * @param myHints             내가 연 힌트. 단계 순서이고 AI 힌트(3단계)가 있으면 맨 뒤다
+ * @param aiHintRequestedAt   내 AI 힌트 요청이 답을 기다리는 중이면 그 요청이 시작한 시각. 아니면 null. 새로고침한 화면이
+ *                            "받는 중"과 지난 초를 보여 줄 수 있게 한다. 버려진 요청(시작하고 AI 제한 시간 + 30초가 지났다)은
+ *                            null이다
  * @param result              결과. FINISHED와 CANCELLED에서만 있다
  */
 public record BattleView(
@@ -37,20 +40,25 @@ public record BattleView(
         List<MySubmission> mySubmissions,
         List<OpponentSubmission> opponentSubmissions,
         List<BattleHint> myHints,
+        @Nullable Instant aiHintRequestedAt,
         @Nullable Result result) {
 
     /**
-     * 이 대결에 쓰는 규칙 값(설정 app.battle.*).
+     * 이 대결에 쓰는 규칙 값(설정 app.battle.*, app.ai-hint.*).
      *
-     * @param hintPenaltySeconds 힌트 단계마다의 벌점(초). [1단계, 2단계]
-     * @param hintCount          이 문제에 있는 힌트 수(많아야 2)
+     * @param hintPenaltySeconds   글 힌트 단계마다의 벌점(초). [1단계, 2단계]
+     * @param hintCount            이 문제에 있는 글 힌트 수(많아야 2)
+     * @param aiHintEnabled        AI 힌트를 쓸 수 있는지(app.ai-hint.enabled). false면 화면에 AI 힌트 버튼이 없다
+     * @param aiHintPenaltySeconds AI 힌트의 벌점(초, app.battle.ai-hint-penalty)
      */
     public record Rules(
             long durationSeconds,
             long countdownSeconds,
             long wrongPenaltySeconds,
             List<Long> hintPenaltySeconds,
-            int hintCount) {
+            int hintCount,
+            boolean aiHintEnabled,
+            long aiHintPenaltySeconds) {
     }
 
     /** 내 대결 제출. verdict, failedCase, timeMs는 채점이 끝나기 전에는 null이다. */

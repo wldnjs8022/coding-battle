@@ -24,3 +24,11 @@ export function useServerNow(offsetMs: number, anchorMs: number): number {
 
   return localNow + offsetMs
 }
+
+/**
+ * 지금 서버 시각의 어림값(ms) = 이 컴퓨터 시각 + 시계 차이. 버튼을 눌렀을 때처럼 이벤트를 처리하는 중에만 부른다.
+ * 렌더링 중에 부르면 그릴 때마다 값이 달라진다(매초 바뀌는 숫자는 useServerNow가 따로 그린다).
+ */
+export function readServerNow(offsetMs: number): number {
+  return Date.now() + offsetMs
+}
