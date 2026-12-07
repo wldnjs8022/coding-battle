@@ -11,15 +11,7 @@ export function formatClock(totalSeconds: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-/** 벌점 같은 길이를 "3분", "1분 30초", "45초"처럼. */
-export function formatDuration(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  if (minutes === 0) {
-    return `${seconds}초`
-  }
-  return seconds === 0 ? `${minutes}분` : `${minutes}분 ${seconds}초`
-}
+export { formatDuration } from './duration.ts'
 
 /** 벌점의 양 "+25:00", "+5:00"처럼 분:초로(분은 두 자리로 채우지 않는다). 현황 띠의 벌점 칸과 벌점 내역에 쓴다. */
 export function formatPenalty(totalSeconds: number): string {

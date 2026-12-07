@@ -420,6 +420,33 @@ a.back-link:hover {
   font-size: 0.75rem;
 }
 
+/* 오른쪽 패널 "힌트" 칸(PracticeHints): 안내 한 줄, 연 힌트 상자(base.css의 .hint-box, 노란 띠), "N단계 힌트 열기",
+   에러 상자. 대결 화면 문제 판의 힌트 칸(arena.css의 .arena-hints)처럼 8px 간격으로 쌓는다. 바깥 여백을 없애고 gap으로
+   간격을 두므로 맨 아래 칸의 아래 여백이 다른 칸과 같다(.side-rail-body의 14px). 버튼은 늘어나지 않고 제 너비다. */
+.practice-page .practice-hints {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.practice-page .practice-hints > p,
+.practice-page .practice-hints > .hint-box {
+  margin: 0;
+}
+
+.practice-page .practice-hints > .button {
+  align-self: flex-start;
+}
+
+/* 대결에 참여 중이라 막혔을 때(PRACTICE_HINTS_LOCKED) 에러 문장 아래 줄의 "참여 중인 대결로 가기". 대결 로비의 같은 링크와
+   같은 모양이다. 누르는 자리가 줄 전체로 늘지 않게 제 너비만 쓴다. */
+.practice-page .practice-hints .error-box a {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+  font-weight: 600;
+}
+
 /* 64rem 이상: 문제 판과 편집기 판을 나란히 둔다. 높이가 40rem보다 낮으면 아직 문서처럼 흐르고(판마다 제 높이),
    오른쪽 패널은 두 판 아래에 가로로 길게 놓인다(SideRail도 이때는 쌓인 모양이다). */
 @media (min-width: 64rem) {
@@ -442,7 +469,7 @@ a.back-link:hover {
 }
 
 /* 넓지만 낮은 창(64rem 이상, 40rem 미만 높이): 문제 글이 편집기보다 훨씬 길면, 글을 읽으며 내려가는 동안 편집기가 위로
-   사라지고 그 옆이 비며 오른쪽 패널(내 제출)은 글이 끝나는 곳까지 밀려난다. 문제 판의 높이를 화면 높이(헤더와 위아래 여백을 뺀
+   사라지고 그 옆이 비며 오른쪽 패널(힌트, 내 제출)은 글이 끝나는 곳까지 밀려난다. 문제 판의 높이를 화면 높이(헤더와 위아래 여백을 뺀
    값)로 묶어서 글은 판 안에서 스크롤하게 한다. 그러면 편집기가 글 옆에 남고 패널은 첫 화면 바로 아래에 온다. 문서는 그대로
    흐른다(편집기 판을 sticky로 붙이면 펼친 패널이나 낮은 창에서 패널과 겹친다). */
 @media (min-width: 64rem) and (max-height: 39.99rem) {

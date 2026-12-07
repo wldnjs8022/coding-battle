@@ -5,6 +5,7 @@ import type {
   ErrorResponse,
   LoginRequest,
   LoginResponse,
+  PracticeHint,
   Submission,
 } from './types.ts'
 
@@ -135,4 +136,13 @@ export function createSubmission(request: CreateSubmissionRequest): Promise<Crea
 /** 내 제출 하나를 코드, 채점 결과와 함께 가져온다. */
 export function getSubmission(id: number, signal?: AbortSignal): Promise<Submission> {
   return apiFetch<Submission>(`/api/submissions/${id}`, { signal })
+}
+
+/**
+ * 연습 화면의 글 힌트 한 단계를 가져온다. 벌점은 없다.
+ * 한 번에 한 단계만 받는 것은 열 때마다 서버가 대결 참여 여부를 확인하게 하려는 것이다(둘을 미리 받아 두었다가 대결 중에
+ * 읽을 수 없게). 대결에 참여하는 동안에는 409(PRACTICE_HINTS_LOCKED)이고, 그 대결의 id가 battleId로 온다(activeBattleIdOf).
+ */
+export function getPracticeHint(slug: string, level: number, signal?: AbortSignal): Promise<PracticeHint> {
+  return apiFetch<PracticeHint>(`/api/problems/${encodeURIComponent(slug)}/hints/${level}`, { signal })
 }

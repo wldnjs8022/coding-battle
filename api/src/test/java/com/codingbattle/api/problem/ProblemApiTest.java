@@ -73,6 +73,7 @@ class ProblemApiTest {
                 new ProblemDefinition("aaa-sort-check", "정렬 확인용", "본문", 500, 64, List.of(), List.of(), "0".repeat(64)),
                 Instant.now()));
         try {
+            // 목록의 줄에는 힌트 수(hintCount)도 없다. 상세에만 있다. STRICT라서 필드가 늘면 실패한다.
             mockMvc.perform(get("/api/problems").header(HttpHeaders.AUTHORIZATION, bearerToken))
                     .andExpect(status().isOk())
                     .andExpect(content().json("""
@@ -98,12 +99,42 @@ class ProblemApiTest {
         expected.put("statementMd", statementMd);
         expected.put("timeLimitMs", 1000);
         expected.put("memoryMb", 128);
+        expected.put("hintCount", 2);
 
         mockMvc.perform(get("/api/problems/sum-two").header(HttpHeaders.AUTHORIZATION, bearerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statementMd", startsWith("## 문제")))
-                // STRICT라서 위에 없는 필드(예: hints)가 응답에 있으면 실패한다.
+                // 힌트는 개수(hintCount)만 있다. STRICT라서 위에 없는 필드(예: hints)가 응답에 있으면 실패한다.
                 .andExpect(content().json(jsonMapper.writeValueAsString(expected), JsonCompareMode.STRICT));
+    }
+
+    /**
+     * hintCount는 문제에 저장된 글 힌트 수(대결과 같은 수)다. 본문은 여기서 주지 않는다. 연습 화면은
+     * GET /api/problems/{slug}/hints/{level}로 한 단계씩 받는다(practice.PracticeHintApiTest).
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void hintCountIsTheNumberOfStoredHints(int count) throws Exception {
+        List<String> hints = List.of("힌트 수 확인용 1단계", "힌트 수 확인용 2단계").subList(0, count);
+        Problem problem = problemRepository.save(new Problem(
+                new ProblemDefinition("hint-count-check", "힌트 수 확인용", "본문", 500, 64, hints, List.of(), "0".repeat(64)),
+                Instant.now()));
+        try {
+            Map<String, Object> expected = new LinkedHashMap<>();
+            expected.put("slug", "hint-count-check");
+            expected.put("title", "힌트 수 확인용");
+            expected.put("statementMd", "본문");
+            expected.put("timeLimitMs", 500);
+            expected.put("memoryMb", 64);
+            expected.put("hintCount", count);
+
+            // STRICT라서 힌트 본문이 어느 필드로든 실려 오면 실패한다.
+            mockMvc.perform(get("/api/problems/hint-count-check").header(HttpHeaders.AUTHORIZATION, bearerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(content().json(jsonMapper.writeValueAsString(expected), JsonCompareMode.STRICT));
+        } finally {
+            problemRepository.delete(problem);
+        }
     }
 
     @Test

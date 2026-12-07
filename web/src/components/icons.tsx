@@ -88,6 +88,16 @@ export function IconList(props: IconProps) {
   )
 }
 
+/** 전구(연습 화면의 글 힌트) */
+export function IconBulb(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M8 13.5a6 6 0 1 1 8 0c-.8.7-1 1.6-1 2.5v1H9v-1c0-.9-.2-1.8-1-2.5z" />
+      <path d="M10 20.5h4" />
+    </Svg>
+  )
+}
+
 export function IconChevronLeft(props: IconProps) {
   return (
     <Svg {...props}>

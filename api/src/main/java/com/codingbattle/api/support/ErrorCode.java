@@ -41,6 +41,14 @@ public enum ErrorCode {
     // AI가 제한 시간 안에 답하지 않았거나, 에러로 답했거나, 거절했거나, 쓸 수 없는 답(코드뿐인 답 등)을 줬다. 아무것도 적지
     // 않았으므로 벌점도 없다. 서버 쪽(AI) 사정이라 503이고, 다시 누르면 된다.
     AI_HINT_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "AI 힌트를 받지 못했어요. 벌점은 매기지 않았어요. 다시 시도해 주세요."),
+    // 연습 화면의 글 힌트(GET /api/problems/{slug}/hints/{level}). 연습 문제는 대결과 같은 문제라서, 끝나지 않은 대결의
+    // 참가자가 연습 화면에서 벌점 없이 힌트를 읽으면 대결의 힌트 벌점을 피해 간다. 그래서 그동안은 어느 문제의 힌트도 주지
+    // 않는다. 대결의 문제만 막으면 어느 문제가 막혔는지로 기다리는 방(WAITING)이 쓸 문제가 드러난다(대기 화면은 문제를
+    // 보여 주지 않는다). ALREADY_IN_BATTLE처럼 그 대결의 번호(battleId)를 함께 실어 보내서, 화면이 그 대결로 가는 링크를
+    // 보여 줄 수 있게 한다.
+    PRACTICE_HINTS_LOCKED(HttpStatus.CONFLICT, "대결에 참여하는 동안에는 연습 힌트를 볼 수 없어요. 대결이 끝나면 볼 수 있어요."),
+    // 그 문제에 그 단계의 힌트가 없다. 단계는 1부터이고, 문제마다 힌트는 0~2개다(ProblemDetailResponse의 hintCount).
+    HINT_NOT_FOUND(HttpStatus.NOT_FOUND, "힌트를 찾을 수 없어요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식이에요."),
     NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "응답은 JSON으로만 보낼 수 있어요."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "요청 본문은 JSON으로 보내 주세요."),

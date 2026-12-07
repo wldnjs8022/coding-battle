@@ -102,7 +102,8 @@ function solvedAtCell(view: BattleView, participant: BattleParticipant): string 
 
 /**
  * 대결이 끝난 뒤(FINISHED): 누가 이겼는지, 왜 끝났는지, 두 사람의 점수와 틀린 수, 힌트, 제출 목록, 내가 연 힌트의 글.
- * 힌트 글은 대결 화면에만 있고 연습 화면에서는 볼 수 없다. 상대가 맞힌 뒤에 연 힌트는 그 자리에서 대결을 끝내기도 해서,
+ * 글 힌트는 대결이 끝나면 연습 화면에서도 벌점 없이 열 수 있지만, AI 힌트의 글은 대결 화면에만 있다. 상대가 맞힌 뒤에 연
+ * 힌트는 그 자리에서 대결을 끝내기도 해서,
  * 벌점을 치르고 연 글을 여기서 다시 읽을 수 있게 한다. AI 힌트도 같다.
  */
 export function FinishedView({ view }: { view: BattleView }) {

@@ -1,30 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
-import { getSubmission, toApiError } from '../api/client.ts'
-import type { SubmissionSummary } from '../api/types.ts'
+import { activeBattleIdOf } from '../api/battles.ts'
+import { getPracticeHint, getSubmission, toApiError } from '../api/client.ts'
+import type { PracticeHint, SubmissionSummary } from '../api/types.ts'
 import { type ApiState, useApi } from '../api/useApi.ts'
 import { useAuthState } from '../auth/authStore.ts'
-import { IconCheck, IconList, IconLogo } from '../components/icons.tsx'
+import { IconBulb, IconCheck, IconList, IconLogo } from '../components/icons.tsx'
 import { type RailSection, SideRail } from '../components/SideRail.tsx'
 import { useSideRailState } from '../components/useSideRailState.ts'
 import { LazyCodeEditor } from '../editor/LazyCodeEditor.tsx'
 import { readSavedCode, STARTER_CODE, useDraft, writeSavedCode } from '../editor/useDraft.ts'
 import { formatDateTime, STATUS_LABELS, VERDICT_LABELS } from './labels.ts'
+import { type PracticeHintError, PracticeHints } from './PracticeHints.tsx'
 import { ResultPanel } from './ResultPanel.tsx'
 import { SubmissionHistory } from './SubmissionHistory.tsx'
 import { useJudge } from './useJudge.ts'
 
 const REPLACE_CONFIRM_MESSAGE = '편집기에 제출하지 않은 코드가 있어요. 이 제출의 코드로 바꿀까요?'
 
+interface ProblemWorkspaceProps {
+  slug: string
+  /** 이 문제의 글 힌트 수(ProblemDetail.hintCount). 모르면 null. 0이거나 null이면 오른쪽 패널에 "힌트" 칸을 두지 않는다. */
+  hintCount: number | null
+}
+
 /**
- * 문제 화면의 편집기 쪽: 편집기 판(코드 편집기, 아래 줄의 채점 결과와 제출 버튼)과 오른쪽 패널(내 제출 목록).
+ * 문제 화면의 편집기 쪽: 편집기 판(코드 편집기, 아래 줄의 채점 결과와 제출 버튼)과 오른쪽 패널(글 힌트, 내 제출 목록).
  * 둘을 Fragment로 돌려주므로 문제 화면의 grid에서 문제 판 옆의 두 칸이 된다(ProblemDetailPage).
  * 문제마다 새로 마운트해서 써야 한다(key={slug}).
  *
- * 채점 상태(useJudge)와 내 제출 목록 요청(useApi)은 여기에 둔다. 오른쪽 패널은 접혀 있으면 목록을 그리지 않지만
- * (SideRail은 펼친 칸만 그린다) 요청과 채점 뒤 다시 불러오기, 새로고침 뒤 이어서 기다리기는 패널과 상관없이 돈다.
- * 같은 까닭으로 코드 불러오기의 안내와 에러를 읽어 주는 알림 영역도 패널이 아니라 편집기 판의 아래 줄에 늘 그려 둔다.
+ * 채점 상태(useJudge)와 내 제출 목록 요청(useApi), 연 글 힌트와 힌트 요청은 여기에 둔다. 오른쪽 패널은 접혀 있으면 칸 내용을
+ * 그리지 않지만(SideRail은 펼친 칸만 그린다) 요청과 채점 뒤 다시 불러오기, 새로고침 뒤 이어서 기다리기는 패널과 상관없이 돈다.
+ * 같은 까닭으로 코드 불러오기의 안내와 에러, 힌트를 열다 난 에러를 읽어 주는 알림 영역도 패널이 아니라 편집기 판의 아래 줄에
+ * 늘 그려 둔다.
  */
-export function ProblemWorkspace({ slug }: { slug: string }) {
+export function ProblemWorkspace({ slug, hintCount }: ProblemWorkspaceProps) {
   // 초안은 닉네임별로 저장한다(useDraft.ts). 이 화면은 RequireAuth 안에서만 그려지므로 실제로는 늘 loggedIn이다.
   const authState = useAuthState()
   const nickname = authState.status === 'loggedIn' ? authState.auth.user.nickname : ''
@@ -46,6 +55,19 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
   const loadRequest = useRef<AbortController | null>(null)
   const [loadNotice, setLoadNotice] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  // 연 글 힌트(단계 순서). 오른쪽 패널의 "힌트" 칸은 펼쳤을 때만 그려지므로 상태는 여기에 둔다. 어디에도 저장하지 않아서
+  // 새로고침하면 닫힌 채로 다시 시작한다(벌점이 없으니 다시 열면 된다).
+  const [openedHints, setOpenedHints] = useState<PracticeHint[]>([])
+  const [hintLoading, setHintLoading] = useState(false)
+  const [hintError, setHintError] = useState<PracticeHintError | null>(null)
+  // 받는 중인 힌트 요청. 받는 동안에만 있다. 화면을 떠나면 취소하고, 받는 중에 또 누른 것을 막는 데도 쓴다(ref라서
+  // 다시 그리기 전에 두 번 눌러도 막힌다).
+  const hintRequest = useRef<AbortController | null>(null)
+  // 힌트를 받은 직후에만 새 힌트 상자로 포커스를 옮긴다(아래 effect).
+  const justOpenedHint = useRef(false)
+  const lastHintRef = useRef<HTMLDivElement>(null)
+  const openHintButtonRef = useRef<HTMLButtonElement>(null)
+  const totalHints = hintCount ?? 0
   // 오른쪽 패널. 처음에는 닫혀 있다.
   const rail = useSideRailState()
 
@@ -62,10 +84,29 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
     }
   }, [phase, unfinishedId, waitFor])
 
-  // 화면을 떠나면 불러오던 코드 요청도 취소한다. (그대로 두면 다른 화면에서 confirm 창이 뜰 수 있다)
+  // 화면을 떠나면 불러오던 코드 요청과 받던 힌트 요청도 취소한다. (코드 요청을 그대로 두면 다른 화면에서 confirm 창이 뜰 수 있다)
   useEffect(() => {
-    return () => loadRequest.current?.abort()
+    return () => {
+      loadRequest.current?.abort()
+      hintRequest.current?.abort()
+    }
   }, [])
+
+  // 힌트를 받은 직후 새 힌트 상자로 포커스를 옮긴다. 상자는 제목("1단계 힌트")과 글이 함께 읽히므로 열었다는 것을 따로
+  // 알리지 않는다. 마지막 힌트를 열면 누르던 버튼이 사라져 포커스가 갈 곳을 잃기도 한다(대결 화면의 HintPanel과 같은 방식).
+  // 받는 사이 편집기 같은 다른 곳으로 옮겨 갔으면 끌어내지 않는다. 그사이 칸을 접거나 패널을 닫아 상자가 없으면 옮기지 않고
+  // 깃발만 지운다(나중에 칸을 펼칠 때 갑자기 끌어가지 않게). StrictMode가 처음에 effect를 두 번 돌려도 깃발이 없어 그대로다.
+  useEffect(() => {
+    if (!justOpenedHint.current) {
+      return
+    }
+    justOpenedHint.current = false
+    const active = document.activeElement
+    const focusStayed = active === null || active === document.body || active === openHintButtonRef.current
+    if (focusStayed) {
+      lastHintRef.current?.focus()
+    }
+  }, [openedHints.length])
 
   function changeCode(next: string) {
     latestCode.current = next
@@ -121,8 +162,65 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
     }
   }
 
-  // 오른쪽 패널의 칸 하나. 내용(render)은 패널이 열려 있고 이 칸을 펼쳤을 때만 그려진다.
-  const historySection: RailSection = {
+  /** 다음 단계의 글 힌트를 받아 연 힌트 뒤에 붙인다. 벌점이 없어서 묻지 않는다. */
+  async function openNextHint() {
+    // 버튼은 포커스를 지키려고 aria-disabled로만 막아 둔다(PracticeHints). 그래서 받는 중에 누른 것은 여기서 무시한다.
+    const level = openedHints.length + 1
+    if (hintRequest.current !== null || level > totalHints) {
+      return
+    }
+    const controller = new AbortController()
+    hintRequest.current = controller
+    setHintLoading(true)
+    // 다시 시도할 때 에러를 지워 둔다. 같은 에러가 또 나도 알림 영역의 글이 비었다가 다시 채워져서 다시 읽힌다.
+    setHintError(null)
+    try {
+      const hint = await getPracticeHint(slug, level, controller.signal)
+      if (controller.signal.aborted) {
+        return
+      }
+      justOpenedHint.current = true
+      // 바로 앞 단계까지 열려 있을 때만 붙인다. 같은 단계가 두 번 붙지 않게 한 번 더 막는다.
+      setOpenedHints((previous) => (previous.length === level - 1 ? [...previous, hint] : previous))
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const apiError = toApiError(error)
+        setHintError({ detail: apiError.detail, battleId: activeBattleIdOf(apiError) })
+      }
+    } finally {
+      if (hintRequest.current === controller) {
+        hintRequest.current = null
+      }
+      if (!controller.signal.aborted) {
+        setHintLoading(false)
+      }
+    }
+  }
+
+  // 오른쪽 패널의 칸들. 내용(render)은 패널이 열려 있고 그 칸을 펼쳤을 때만 그려진다.
+  // "힌트" 칸은 이 문제에 글 힌트가 있을 때만 "내 제출" 위에 둔다. 글 힌트는 노란 띠를 쓴다(대결 화면의 힌트 상자와 같다).
+  const sections: RailSection[] = []
+  if (totalHints > 0) {
+    sections.push({
+      id: 'hints',
+      label: '힌트',
+      icon: <IconBulb />,
+      tone: 'amber',
+      ...hintsSummary(totalHints, openedHints.length),
+      render: () => (
+        <PracticeHints
+          hintCount={totalHints}
+          hints={openedHints}
+          loading={hintLoading}
+          error={hintError}
+          onOpenNext={openNextHint}
+          lastHintRef={lastHintRef}
+          openButtonRef={openHintButtonRef}
+        />
+      ),
+    })
+  }
+  sections.push({
     id: 'history',
     label: '내 제출',
     icon: <IconList />,
@@ -130,7 +228,7 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
     render: () => (
       <SubmissionHistory history={history} onSelect={loadSubmissionCode} notice={loadNotice} error={loadError} />
     ),
-  }
+  })
 
   return (
     <>
@@ -165,12 +263,18 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
           <ResultPanel state={judge.state} onRetry={waitFor} />
           {/* 제출 코드 불러오기의 안내와 에러를 읽어 주는 알림 영역. 눈에 보이는 안내와 에러는 오른쪽 패널의 "내 제출" 칸에 있지만,
               그 칸은 펼쳤을 때만 그려지므로(SideRail) 알림 영역은 여기에 늘 그려 둔다(처음부터 있어야 글이 바뀔 때 읽어 준다).
-              불러오는 사이 패널을 닫아도 "…에 제출한 코드를 불러왔어요."를 읽어 준다. 눈에서는 숨긴다(absolute라 줄 배치와 상관없다). */}
+              불러오는 사이 패널을 닫아도 "…에 제출한 코드를 불러왔어요."를 읽어 준다. 눈에서는 숨긴다(absolute라 줄 배치와 상관없다).
+              글 힌트를 열다 난 에러도 같은 까닭으로 세 번째 영역이 읽는다(눈에 보이는 에러 상자는 "힌트" 칸에 있다). 힌트를 연 것은
+              받는 동안 포커스가 버튼에 그대로 있었으면 새 힌트 상자로 포커스가 옮겨 가며 읽히므로 여기서 알리지 않는다. 그사이 포커스를
+              다른 곳으로 옮겼거나 칸을 접었으면 포커스를 옮기지 않고 따로 알리지도 않는다(칸 버튼의 배지와 이름만 바뀐다). */}
           <p className="visually-hidden" role="status">
             {loadNotice ?? ''}
           </p>
           <p className="visually-hidden" role="alert">
             {loadError ?? ''}
+          </p>
+          <p className="visually-hidden" role="alert">
+            {hintError?.detail ?? ''}
           </p>
           {/* disabled 대신 aria-disabled로 막는다. 포커스가 있는 버튼이 disabled가 되면 포커스를 잃고 페이지 맨 앞(body)으로
               튀어서, 키보드로 제출할 때마다 제자리를 잃는다. aria-disabled는 포커스를 그대로 두고, 화면 읽기 프로그램에는
@@ -186,9 +290,23 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
         </div>
       </section>
 
-      <SideRail label="내 제출과 기록" sections={[historySection]} {...rail} />
+      {/* 패널 이름은 들어 있는 칸을 따른다. 글 힌트가 없는 문제는 "힌트" 칸이 없으므로 예전 이름 그대로다.
+          hintCount는 문제마다 정해져 있고 문제가 바뀌면 이 컴포넌트를 새로 만들므로(key={slug}) 이름이 도중에 바뀌지 않는다. */}
+      <SideRail label={totalHints > 0 ? '힌트와 내 제출' : '내 제출과 기록'} sections={sections} {...rail} />
     </>
   )
+}
+
+/**
+ * 오른쪽 패널 "힌트" 칸의 배지(보이는 수)와 요약 한 줄. 요약은 접힌 줄의 버튼 이름과 칸 머리 버튼 이름에도 붙는다
+ * (예: "힌트 펼치기, 2개 중 1개 열어 봄"). 하나도 열지 않았으면 배지가 없다.
+ */
+function hintsSummary(total: number, opened: number): Pick<RailSection, 'badge' | 'badgeLabel'> {
+  if (opened === 0) {
+    return { badgeLabel: `${total}개, 아직 열지 않음` }
+  }
+  const badgeLabel = opened >= total ? `${total}개 모두 열어 봄` : `${total}개 중 ${opened}개 열어 봄`
+  return { badge: `${opened}/${total}`, badgeLabel }
 }
 
 /**
