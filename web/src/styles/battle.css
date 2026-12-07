@@ -1,0 +1,556 @@
+/* 대결 틀 화면(로비, 대결 방의 틀, 대기, 카운트다운, 시간 끝, 결과, 닫힌 방, 찾을 수 없는 대결)만의 모양.
+   주인: battle-frame 단계. 대결 중 화면(.arena)은 arena.css에 있다.
+   대결 방의 단계 화면은 모두 div.page(가운데 좁은 틀, shell.css) 안에 그리고 .battle-stage를 붙인다. 시간 끝·결과 화면의
+   제출 목록과 상대 정보는 BattlePanels(arena 단계의 컴포넌트)가 그리므로, 여기서는 .battle-stage 아래로 좁혀서만 꾸민다. */
+
+/* ---------- 대결 방의 틀 (pages/BattleRoomPage.tsx) ---------- */
+
+/* 단계가 바뀌어도 같은 요소로 남는 틀. 안에는 알림(role=log, 눈에 안 보임), 연결 안내 칸, 단계 화면 하나가 있다.
+   넓고 높은 화면(shell.css의 앱 모드)에서는 <main>이 세로 flex이고, 이 틀이 남은 높이를 채우는 세로 flex다. 그래서 대결 중
+   화면(div.app-page.arena, shell.css의 .app-main.is-app .app-page)이 그 높이를 꽉 채운다. 문서 같은 단계(div.page)는 내용
+   높이만큼 흐르고, 넘치면 <main>이 스크롤한다. 좁거나 낮은 화면에서는 <main>이 flex가 아니라 모두 보통 문서처럼 흐른다.
+   여백과 최대 너비는 두지 않는다(단계 화면의 .page나 .app-page가 정한다). */
+.battle-room {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 연결 안내 칸(role=status). 늘 그려 두는 빈 칸이고, 연결이 끊겼을 때만 안에 안내 한 줄이 생긴다. 높이를 나눠 갖지 않는다.
+   display: none이나 contents를 쓰지 않는다(role이 사라질 수 있다). 안내는 그 아래 단계 화면의 글과 왼쪽 끝을 맞춘다:
+   문서 같은 단계는 .page와 같은 가운데 틀(최대 60rem, 같은 옆 여백), 대결 중은 .app-page와 같은 16px 옆 여백. */
+.battle-connection {
+  flex: none;
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.battle-connection .notice {
+  margin: 16px 0 0;
+}
+
+@media (min-width: 48rem) {
+  .battle-connection {
+    padding: 0 24px;
+  }
+}
+
+.battle-room[data-phase='playing'] .battle-connection {
+  max-width: none;
+  padding: 0 16px;
+}
+
+.battle-room[data-phase='playing'] .battle-connection .notice {
+  margin-top: 12px;
+}
+
+/* 가운데 카드 하나만 있는 화면(카운트다운, 닫힌 방, 찾을 수 없는 대결). 앱 모드에서는 남은 높이를 채우고 카드를 세로로도
+   가운데에 둔다. 그 밖에서는 남는 높이가 없으므로 위에서부터 놓인다. */
+.battle-center {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 28rem;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.stage-card h1 {
+  margin: 0 0 8px;
+}
+
+.stage-card > p {
+  margin: 0 0 20px;
+}
+
+.stage-card > p:last-child {
+  margin-bottom: 0;
+}
+
+/* 단계 화면 맨 위의 장식 아이콘 칸(40px). 색은 .tone-*가 정한다. */
+.stage-icon {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-pane);
+}
+
+.stage-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* 처음 불러오다 실패했을 때: 에러 상자와 "다시 시도" */
+.battle-load-failed .error-box {
+  margin-top: 0;
+}
+
+/* ---------- 대결 로비 (/battles) ---------- */
+
+.lobby-intro {
+  max-width: 46rem;
+  margin: 0 0 20px;
+}
+
+/* 넓으면 두 카드를 나란히(높이를 맞추고 버튼은 카드 맨 아래), 좁으면 위아래로 */
+.lobby-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 40rem) {
+  .lobby-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 한 카드에 에러 상자(이미 참여 중인 대결 등)가 생기면 그 카드만 길어진다. 그때는 높이를 맞추지 않는다. 맞추면 다른 카드도
+   늘어나서 그 카드의 버튼이 맨 아래로 내려가고 안내 글 아래에 큰 빈칸이 생긴다. 각 카드의 버튼은 제 내용 바로 아래에 둔다. */
+.lobby-grid:has(.error-box) {
+  align-items: start;
+}
+
+.lobby-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+}
+
+.lobby-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lobby-card-head .section-title {
+  margin: 0;
+}
+
+.lobby-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lobby-form label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.lobby-form .error-box {
+  margin: 4px 0 0;
+}
+
+.lobby-submit {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.lobby-submit .button {
+  min-width: 7.5rem;
+}
+
+/* 이미 참여 중인 대결(ALREADY_IN_BATTLE)의 에러 상자: 문장 아래에 "참여 중인 대결로 가기" 링크 */
+.lobby-page .error-box p {
+  margin: 0;
+}
+
+.lobby-page .error-box p + a {
+  display: inline-block;
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+/* 초대 코드 입력. 대문자로 보이는 것은 CSS뿐이고, 실제로는 보낼 때 대문자로 바꾼다.
+   글자 크기와 줄 높이는 옆 카드의 문제 고르기(select)와 높이(40px)가 같게 둔다. */
+.invite-input {
+  font-family: var(--font-mono);
+  line-height: 1.375;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+/* ---------- 대결 방: 대기 (battle/WaitingRoom.tsx) ---------- */
+
+/* 넓으면 왼쪽(초대 코드, 참가자, 버튼)과 오른쪽(규칙) 두 칸, 좁으면 한 칸. DOM 순서는 그대로다. */
+.waiting-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 60rem) {
+  .waiting-layout {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+}
+
+.waiting-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* 초대 코드: 큰 고정폭 글자 + 복사 버튼, 아래에 안내(role=status). 좁으면 버튼이 다음 줄로 간다. */
+.invite-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 12px;
+}
+
+/* 복사하지 못했을 때의 안내(같은 role=status 요소). 평소 안내, 복사한 뒤의 안내와 달리 안내 색(노랑)과 굵은 글자로 보이고,
+   복사 버튼의 그림도 경고 그림으로 바뀐다(WaitingRoom의 InviteCode). */
+.invite-note.is-failed {
+  font-weight: 500;
+  color: var(--notice);
+}
+
+/* letter-spacing은 마지막 글자 뒤에도 붙으므로 오른쪽 여백을 그만큼 줄인다. */
+.invite-code {
+  margin: 0;
+  padding: 6px calc(18px - 0.2em) 6px 18px;
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.2em;
+  color: var(--text);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+/* 참가자 두 줄. 상대가 아직 없으면 점선 줄 하나가 자리를 지킨다. */
+.player-list {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.player-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 12px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.player-row.is-empty {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+}
+
+.avatar-empty {
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+}
+
+/* 닉네임(최대 20자, 띄어쓰기가 없을 수 있다)은 아무 곳에서나 줄을 바꾸고, 칩은 쪼개지지 않는다. */
+.player-id {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.player-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.player-ready {
+  flex: none;
+}
+
+.waiting-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.battle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.battle-actions .button {
+  min-width: 7rem;
+}
+
+.waiting-controls .error-box {
+  margin: 0;
+}
+
+.rule-list {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding-left: 1.125rem;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.rule-list li::marker {
+  color: var(--faint);
+}
+
+/* ---------- 대결 방: 카운트다운 ---------- */
+
+/* 큰 숫자(role=timer). 1초마다 BattleClock의 작은 컴포넌트만 다시 그린다. */
+.countdown-number {
+  font-size: clamp(5rem, 22vw, 8rem);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* .stage-card > p의 여백보다 앞서도록 카드 클래스와 함께 고른다. */
+.countdown-card > .countdown-number {
+  margin: 4px 0 16px;
+}
+
+/* ---------- 대결 방: 시간 끝 ---------- */
+
+.stage-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.stage-head h1 {
+  margin-bottom: 8px;
+}
+
+.stage-head .notice {
+  max-width: 40rem;
+  margin: 4px 0 0;
+}
+
+/* ---------- 시간 끝·결과: 내 제출과 상대 (BattlePanels의 목록) ---------- */
+
+/* 나란히 놓여도 두 카드의 높이를 맞추지 않는다(위쪽에 맞춘다). 맞추면 목록이 짧은 카드에 큰 빈칸이 생긴다. */
+.battle-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+@media (min-width: 48rem) {
+  .battle-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 목록 하나가 카드 하나다. */
+.battle-columns > section {
+  min-width: 0;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pane);
+}
+
+.battle-columns > section > :last-child {
+  margin-bottom: 0;
+}
+
+.battle-stage .history-time.battle-elapsed {
+  min-width: 3.5rem;
+}
+
+.battle-stage .opponent-state {
+  margin: 0;
+  font-weight: 600;
+}
+
+.battle-stage .opponent-counts {
+  margin: 2px 0 8px;
+  font-size: 0.8125rem;
+}
+
+/* ---------- 대결 방: 결과 ---------- */
+
+/* 아이콘 칸 + 큰 제목(이겼어요!/졌어요/비겼어요) + 끝난 까닭. 아이콘은 글 덩어리의 가운데가 아니라 위쪽(제목 옆)에 맞춘다.
+   좁은 화면에서 까닭이 여러 줄이 되어도 아이콘이 제목 옆에 남는다(아이콘이 제목의 색이 아닌 표시다). */
+.result-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.result-icon {
+  width: 48px;
+  height: 48px;
+  margin-top: 2px;
+  border-radius: 12px;
+}
+
+.result-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.result-head-text {
+  min-width: 0;
+}
+
+.battle-headline {
+  margin: 0 0 4px;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.battle-headline.is-draw {
+  color: var(--muted);
+}
+
+.battle-reason {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--text-body);
+}
+
+/* 점수 표. 화면보다 넓으면 표만 가로로 스크롤한다(스크롤 칸이라 position: relative, 숨긴 caption이 밖으로 새지 않게). */
+.score-table-wrap {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pane);
+}
+
+.score-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.score-table th,
+.score-table td {
+  padding: 10px 16px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.score-table thead th,
+.score-table thead td {
+  border-bottom: 1px solid var(--border);
+}
+
+/* 닉네임(최대 20자)에는 띄어쓰기가 없어서, 줄이 바뀌지 않으면 그 칸이 넓어져 좁은 화면에서 상대 칸이 옆으로 밀려나
+   가려진다. body의 overflow-wrap: break-word는 표 칸의 최소 너비를 줄이지 못하므로 anywhere로 아무 곳에서나 줄을 바꾼다.
+   짧은 이름도 글자 단위로 쪼개지지 않게 칸의 최소 너비를 둔다. "이김" 칩은 쪼개지지 않는 한 덩어리다(.chip). */
+.score-table thead th {
+  min-width: 5em;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.score-table thead .muted {
+  font-weight: 500;
+}
+
+.score-win {
+  vertical-align: 1px;
+}
+
+.score-table tbody tr + tr > * {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* 줄 이름(점수, 맞힌 때, 틀린 제출, 힌트)은 글자만큼만 넓다. */
+.score-table tbody th {
+  width: 1%;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.score-table td {
+  font-size: 0.875rem;
+  color: var(--text);
+}
+
+/* 값이 없는 칸("못 맞힘", "-") */
+.score-table td.muted {
+  color: var(--muted);
+}
+
+.score-table .score-row td {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.score-formula {
+  max-width: 52rem;
+  margin: 10px 0 0;
+}
+
+/* 내가 연 힌트(글 힌트와 AI 힌트의 글). 힌트 칸 모양은 base.css의 .hint-box다. */
+.finished-hints {
+  margin-top: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pane);
+}
+
+.finished-hints .hint-box:last-child {
+  margin-bottom: 0;
+}
+
+/* "대결 로비로", "{문제} 연습하기": 버튼 모양의 링크 */
+.battle-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 24px 0 0;
+}

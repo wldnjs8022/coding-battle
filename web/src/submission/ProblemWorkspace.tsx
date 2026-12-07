@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { getSubmission, toApiError } from '../api/client.ts'
 import type { SubmissionSummary } from '../api/types.ts'
-import { useApi } from '../api/useApi.ts'
+import { type ApiState, useApi } from '../api/useApi.ts'
 import { useAuthState } from '../auth/authStore.ts'
+import { IconCheck, IconList, IconLogo } from '../components/icons.tsx'
+import { type RailSection, SideRail } from '../components/SideRail.tsx'
+import { useSideRailState } from '../components/useSideRailState.ts'
 import { LazyCodeEditor } from '../editor/LazyCodeEditor.tsx'
 import { readSavedCode, STARTER_CODE, useDraft, writeSavedCode } from '../editor/useDraft.ts'
-import { formatDateTime } from './labels.ts'
+import { formatDateTime, STATUS_LABELS, VERDICT_LABELS } from './labels.ts'
 import { ResultPanel } from './ResultPanel.tsx'
 import { SubmissionHistory } from './SubmissionHistory.tsx'
 import { useJudge } from './useJudge.ts'
@@ -13,8 +16,13 @@ import { useJudge } from './useJudge.ts'
 const REPLACE_CONFIRM_MESSAGE = '편집기에 제출하지 않은 코드가 있어요. 이 제출의 코드로 바꿀까요?'
 
 /**
- * 문제 화면의 편집기 쪽: 코드 편집기, 제출 버튼, 채점 결과, 내 제출 목록.
+ * 문제 화면의 편집기 쪽: 편집기 판(코드 편집기, 아래 줄의 채점 결과와 제출 버튼)과 오른쪽 패널(내 제출 목록).
+ * 둘을 Fragment로 돌려주므로 문제 화면의 grid에서 문제 판 옆의 두 칸이 된다(ProblemDetailPage).
  * 문제마다 새로 마운트해서 써야 한다(key={slug}).
+ *
+ * 채점 상태(useJudge)와 내 제출 목록 요청(useApi)은 여기에 둔다. 오른쪽 패널은 접혀 있으면 목록을 그리지 않지만
+ * (SideRail은 펼친 칸만 그린다) 요청과 채점 뒤 다시 불러오기, 새로고침 뒤 이어서 기다리기는 패널과 상관없이 돈다.
+ * 같은 까닭으로 코드 불러오기의 안내와 에러를 읽어 주는 알림 영역도 패널이 아니라 편집기 판의 아래 줄에 늘 그려 둔다.
  */
 export function ProblemWorkspace({ slug }: { slug: string }) {
   // 초안은 닉네임별로 저장한다(useDraft.ts). 이 화면은 RequireAuth 안에서만 그려지므로 실제로는 늘 loggedIn이다.
@@ -38,6 +46,8 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
   const loadRequest = useRef<AbortController | null>(null)
   const [loadNotice, setLoadNotice] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  // 오른쪽 패널. 처음에는 닫혀 있다.
+  const rail = useSideRailState()
 
   const { phase } = judge.state
   const judging = phase === 'submitting' || phase === 'waiting'
@@ -111,31 +121,92 @@ export function ProblemWorkspace({ slug }: { slug: string }) {
     }
   }
 
-  return (
-    <section className="workspace" aria-labelledby="workspace-title">
-      <div className="workspace-header">
-        <h2 id="workspace-title" className="section-title">
-          코드
-        </h2>
-        <span className="muted">Java · 초안은 이 브라우저에 자동으로 저장돼요</span>
-      </div>
-
-      {/* Monaco는 몇 MB나 돼서 이 화면에 처음 들어올 때 따로 받는다(LazyCodeEditor). */}
-      <div className="code-editor">
-        <LazyCodeEditor value={code} onChange={changeCode} />
-      </div>
-
-      {/* disabled 대신 aria-disabled로 막는다. 포커스가 있는 버튼이 disabled가 되면 포커스를 잃고 페이지 맨 앞(body)으로
-          튀어서, 키보드로 제출할 때마다 제자리를 잃는다. aria-disabled는 포커스를 그대로 두고, 화면 읽기 프로그램에는
-          "사용할 수 없음"으로 알린다. 누른 것을 무시하는 일은 handleSubmit이 한다. */}
-      <div className="submit-row">
-        <button type="button" className="button button-primary" onClick={handleSubmit} aria-disabled={judging}>
-          제출
-        </button>
-      </div>
-
-      <ResultPanel state={judge.state} onRetry={waitFor} />
+  // 오른쪽 패널의 칸 하나. 내용(render)은 패널이 열려 있고 이 칸을 펼쳤을 때만 그려진다.
+  const historySection: RailSection = {
+    id: 'history',
+    label: '내 제출',
+    icon: <IconList />,
+    ...historySummary(history),
+    render: () => (
       <SubmissionHistory history={history} onSelect={loadSubmissionCode} notice={loadNotice} error={loadError} />
-    </section>
+    ),
+  }
+
+  return (
+    <>
+      <section className="pane pane-sunken practice-editor" aria-labelledby="workspace-title">
+        {/* 머리 줄: "코드" 제목 + 파일 탭 모양의 "Main.java"(장식, 누르는 것이 아니다) | 저장 안내. 대결 화면의 편집기 판과 같은 모양. */}
+        <div className="pane-header practice-editor-header">
+          <div className="practice-editor-title">
+            <h2 id="workspace-title" className="pane-title">
+              코드
+            </h2>
+            <span className="practice-file-tab">
+              <IconLogo size={14} />
+              Main.java
+            </span>
+          </div>
+          <span className="muted practice-editor-note">
+            <IconCheck size={13} strokeWidth={2.2} />
+            Java · 초안은 이 브라우저에 자동으로 저장돼요
+          </span>
+        </div>
+
+        {/* Monaco는 몇 MB나 돼서 이 화면에 처음 들어올 때 따로 받는다(LazyCodeEditor).
+            넓고 높은 화면에서는 판의 남은 높이를 꽉 채운다(styles/practice.css). */}
+        <div className="code-editor">
+          <LazyCodeEditor value={code} onChange={changeCode} />
+        </div>
+
+        {/* 아래 줄: 왼쪽에 채점 결과(늘 그려 두는 aria-live 영역), 오른쪽에 제출. 읽는 순서와 보이는 순서가 같다.
+            편집기에서 Tab으로 나오면(Ctrl+M, macOS는 Ctrl+Shift+M을 누른 뒤 Tab) 결과 상자는 Tab으로 들르지 않으므로
+            (tabIndex=-1) 바로 제출로 간다. "결과 다시 확인" 버튼이나 스크롤되는 긴 채점 설명이 있을 때만 그 앞에 들른다. */}
+        <div className="pane-footer practice-footer">
+          <ResultPanel state={judge.state} onRetry={waitFor} />
+          {/* 제출 코드 불러오기의 안내와 에러를 읽어 주는 알림 영역. 눈에 보이는 안내와 에러는 오른쪽 패널의 "내 제출" 칸에 있지만,
+              그 칸은 펼쳤을 때만 그려지므로(SideRail) 알림 영역은 여기에 늘 그려 둔다(처음부터 있어야 글이 바뀔 때 읽어 준다).
+              불러오는 사이 패널을 닫아도 "…에 제출한 코드를 불러왔어요."를 읽어 준다. 눈에서는 숨긴다(absolute라 줄 배치와 상관없다). */}
+          <p className="visually-hidden" role="status">
+            {loadNotice ?? ''}
+          </p>
+          <p className="visually-hidden" role="alert">
+            {loadError ?? ''}
+          </p>
+          {/* disabled 대신 aria-disabled로 막는다. 포커스가 있는 버튼이 disabled가 되면 포커스를 잃고 페이지 맨 앞(body)으로
+              튀어서, 키보드로 제출할 때마다 제자리를 잃는다. aria-disabled는 포커스를 그대로 두고, 화면 읽기 프로그램에는
+              "사용할 수 없음"으로 알린다. 누른 것을 무시하는 일은 handleSubmit이 한다. */}
+          <button
+            type="button"
+            className="button button-primary practice-submit"
+            onClick={handleSubmit}
+            aria-disabled={judging}
+          >
+            제출
+          </button>
+        </div>
+      </section>
+
+      <SideRail label="내 제출과 기록" sections={[historySection]} {...rail} />
+    </>
   )
+}
+
+/**
+ * 오른쪽 패널 "내 제출" 칸의 배지(보이는 수)와 요약 한 줄. 요약은 접힌 줄의 버튼 이름과 칸 머리 버튼 이름에도 붙는다
+ * (예: "내 제출 펼치기, 3개, 마지막 결과 틀렸습니다"). 목록은 새것부터 최근 20개다.
+ */
+function historySummary(history: ApiState<SubmissionSummary[]>): Pick<RailSection, 'badge' | 'badgeLabel'> {
+  if (history.status === 'loading') {
+    return { badgeLabel: '불러오는 중' }
+  }
+  if (history.status === 'error') {
+    return { badgeLabel: '불러오지 못했어요' }
+  }
+  const latest = history.data.at(0)
+  if (latest === undefined) {
+    return { badgeLabel: '아직 없어요' }
+  }
+  const count = history.data.length
+  const result = latest.verdict !== null ? VERDICT_LABELS[latest.verdict] : STATUS_LABELS[latest.status]
+  return { badge: String(count), badgeLabel: `${count}개, 마지막 결과 ${result}` }
 }

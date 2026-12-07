@@ -1,0 +1,519 @@
+/* 대결 중 화면(battle/BattleArena.tsx)만의 모양. 주인: arena 단계.
+   틀: div.app-page.arena = 현황 띠(section.battle-bar.stat-strip) + 문제 판(article.arena-problem)
+   + 편집기 판(section.arena-editor) + 오른쪽 패널(aside.side-rail, components/SideRail.tsx, 모양은 shell.css).
+   넓고 높은 화면(64rem 이상, 40rem 이상 높이, shell.css의 "앱 화면" 조건과 같다)에서는 띠 아래 한 줄에 세 칸을 놓고
+   판이 각자 안에서 스크롤한다. 그보다 작으면 모두 한 칸에 위아래로 쌓여 문서처럼 흐른다. 같은 DOM이고 CSS만 다르다. */
+
+/* ---------- 현황 띠 ---------- */
+
+/* 띠와 칸(.stat-strip, .stat)의 기본 모양은 base.css. 여기서는 칸마다 너비 몫과 안쪽 모양만 정한다.
+   띠는 어디서도 위에 붙여 두지 않는다(넓은 화면에서는 문서가 스크롤하지 않고, 좁으면 그냥 흐른다). 그래서 옛
+   position: sticky와 html의 scroll-padding-top 규칙은 지웠다. */
+
+/* 한 칸이 높아지면(기권 실패 문장 등) 다른 칸의 줄들이 위아래로 흩어지지 않고 가운데에 모이게 한다. */
+.battle-bar > .stat {
+  align-content: center;
+}
+
+.arena-stat-time {
+  flex: 1 1 10.5rem;
+  padding-bottom: 14px;
+}
+
+/* 1분도 남지 않았다. 색만으로 알리지 않도록 굵게 하고, 옆에 경고 그림과 "1분 안"을 적는다(BattleClock의 RemainingTime). */
+.stat-value.is-urgent {
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.arena-time-urgent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.arena-time-urgent svg {
+  flex: none;
+}
+
+/* 지난 시간 막대(장식). 칸의 아래 가장자리에 붙인다. */
+.arena-time-meter {
+  position: absolute;
+  right: 16px;
+  bottom: 5px;
+  left: 16px;
+}
+
+.arena-time-meter.is-urgent > span {
+  background: var(--danger);
+}
+
+.arena-stat-score {
+  flex: 1 1 11rem;
+}
+
+.arena-stat-penalty {
+  flex: 1.3 1 16rem;
+}
+
+/* 벌점을 종류별로 나눈 6px 막대(장식). 칸의 너비(flex-grow)는 초 단위 벌점이다(BattleArena의 PenaltyStat). */
+.arena-penalty-bar {
+  display: flex;
+  flex: 1 1 3rem;
+  align-self: center;
+  gap: 2px;
+  min-width: 3rem;
+  max-width: 140px;
+  height: 6px;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: 3px;
+}
+
+.arena-penalty-bar > span {
+  flex: 1 1 0;
+  min-width: 2px;
+}
+
+/* 막대와 벌점 내역의 점은 같은 색을 쓴다: 틀린 제출 파랑, 1단계 노랑, 2단계 진한 노랑, AI 보라 */
+.arena-penalty-bar > .is-wrong,
+.penalty-dot.is-wrong {
+  background: var(--accent);
+}
+
+.arena-penalty-bar > .is-hint1,
+.penalty-dot.is-hint1 {
+  background: var(--amber);
+}
+
+.arena-penalty-bar > .is-hint2,
+.penalty-dot.is-hint2 {
+  background: var(--amber-strong);
+}
+
+.arena-penalty-bar > .is-ai,
+.penalty-dot.is-ai {
+  background: var(--violet);
+}
+
+.arena-stat-opponent {
+  flex: 1 1 14rem;
+  align-items: center;
+}
+
+/* 상대 닉네임은 최대 20자이고 띄어쓰기가 없을 수 있어서 아무 곳에서나 줄을 바꾼다. 줄 바꿈 계산은 이름의 한 줄 너비로
+   하므로, 이니셜(26px)과 간격(10px)을 뺀 너비로 묶어 두어야 이름이 이니셜 옆에서 줄을 바꾼다(이니셜만 한 줄에 남지 않게). */
+.arena-opponent-name {
+  min-width: 0;
+  max-width: calc(100% - 36px);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* 기권 칸. 혼자 한 줄이 되면 줄을 채우고 버튼은 오른쪽 끝에 둔다. 실패 문장(role=alert)은 버튼 아래 줄이다. */
+.arena-stat-action {
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  padding-block: 8px;
+}
+
+/* 문장이 칸을 넓히지 않게 한다(inline-size containment: 글의 길이가 칸의 너비 계산에 들지 않는다). 그러면 기권 칸이 띠의
+   다음 줄로 밀려나지 않고, 문장은 버튼 아래에서 칸 너비에 맞춰 줄을 바꾼다. */
+.arena-stat-action .field-error {
+  flex-basis: 100%;
+  text-align: right;
+  contain: inline-size;
+}
+
+/* ---------- 문제 판 ---------- */
+
+/* .pane은 머리 줄과 내용으로 나누는 flex지만 문제 판은 판 자체가 글을 담고 스크롤한다(넓은 화면). */
+.arena-problem {
+  display: block;
+  padding: 22px 24px 28px;
+}
+
+.arena-problem h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+/* 제한 칩(ProblemLimits)의 모양은 practice.css의 .limits. 여기서는 바깥 여백만 정한다. */
+.arena-problem .limits {
+  margin: 8px 0 0;
+}
+
+.arena-problem > .markdown {
+  margin-top: 18px;
+}
+
+.arena-problem > .error-box,
+.arena-problem > p[role='status'] {
+  margin: 18px 0 0;
+}
+
+/* 판 안의 작은 파란 제목(본문의 ## 제목과 같은 모양): "힌트" */
+.arena-label {
+  margin: 0 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--accent-text);
+}
+
+.arena-hints {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.arena-hints > p {
+  margin: 0 0 8px;
+}
+
+.arena-hints > .hint-box {
+  margin: 0 0 8px;
+}
+
+.arena-hints > .error-box {
+  margin: 8px 0 0;
+}
+
+/* ---------- AI 힌트(AiHintPanel, 문제 판의 힌트 아래) ---------- */
+
+/* 빈 live 영역(받는 중 표시)이 자리를 차지하지 않도록 gap 대신 내용에 위쪽 여백을 준다. */
+.ai-hint {
+  margin-top: 12px;
+}
+
+.ai-hint > p {
+  margin: 0;
+}
+
+/* 받는 중: "AI 힌트를 받고 있어요."(role=status) 옆에 지난 초(role=timer). 좁으면 줄을 바꾼다. */
+.ai-hint-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+.ai-hint-status p {
+  margin: 0;
+}
+
+.ai-hint-status .in-progress,
+.ai-hint-elapsed {
+  margin-top: 8px;
+}
+
+.ai-hint-elapsed {
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-hint > .field-hint,
+.ai-hint > .error-box {
+  margin: 8px 0 0;
+}
+
+/* 받았다: 보라 아이콘 칸 + "AI 힌트를 받았어요 · 벌점 +10분" + "AI 힌트 보기". 글은 오른쪽 패널의 AI 칸에 있다. */
+.ai-hint-received {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+/* 글은 아이콘과 같은 줄에 두고(좁으면 그 안에서 줄을 바꾼다), 자리가 모자라면 버튼이 다음 줄로 간다.
+   전역 p의 아래 여백을 없앤다(남으면 글만 아이콘과 버튼보다 6px 위로 올라간다). */
+.ai-hint .ai-hint-received-text {
+  flex: 1 1 0;
+  min-width: 7.5rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--violet-text);
+}
+
+/* ---------- 편집기 판 ---------- */
+
+/* 머리 줄: "코드" + 파일 탭 모양의 "Main.java"(아래 강조 선) | 저장 안내. 탭이 줄의 아래 선에 닿도록 위아래 여백을 없앤다. */
+.arena-editor-header {
+  align-items: stretch;
+  padding-block: 0;
+}
+
+.arena-editor-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.arena-editor .pane-title {
+  color: var(--muted);
+}
+
+.arena-file-tab {
+  display: inline-flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+  border-bottom: 2px solid var(--accent);
+}
+
+.arena-file-tab svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.arena-editor-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-block: 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.arena-editor-caption svg {
+  flex: none;
+  color: var(--success);
+}
+
+/* 편집기는 판의 테두리 안에 꽉 차게 둔다. 판 안에서는 둥근 모서리와 테두리를 없애고, 편집기에 포커스가 있을 때만
+   강조색 테두리로 알린다(편집기 안쪽의 포커스 표시는 overflow: hidden에 잘린다). 다른 컨트롤의 포커스 테두리처럼 2px다
+   (평소에는 투명해서 편집기 바탕이 비친다). 좁은 화면에서의 높이는 여기서 정한다. */
+.arena .code-editor {
+  height: clamp(22rem, 60vh, 36rem);
+  border-width: 2px;
+  border-color: transparent;
+  border-radius: 0;
+}
+
+.arena .code-editor:focus-within {
+  border-color: var(--accent);
+}
+
+/* 아래 줄: 채점 결과(왼쪽, 늘 보이는 live 영역) | 맞힌 뒤 안내와 제출 버튼(오른쪽). 좁으면 버튼이 다음 줄로 간다. */
+.arena-editor-footer {
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.arena-result {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.arena-submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  margin-left: auto;
+}
+
+.arena-submit-button {
+  min-width: 7rem;
+}
+
+.submit-note {
+  font-weight: 600;
+}
+
+/* 결과 상자를 한 줄로: 판정 줄과 "실행 시간"을 나란히, 워커 안내는 다음 줄. 긴 채점 설명(pre)은 상자 밖 아래에서 스크롤한다. */
+.arena .result-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-height: 36px;
+  padding: 6px 12px;
+}
+
+.arena .result-box p + p {
+  margin-top: 0;
+}
+
+.arena .result-box .verdict-line {
+  font-size: 0.875rem;
+}
+
+.arena .result-box .result-hint {
+  flex-basis: 100%;
+}
+
+.arena .result-message {
+  max-height: 10rem;
+  margin-top: 6px;
+}
+
+/* ---------- 오른쪽 패널의 칸 내용 ---------- */
+
+.arena-rail-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.arena .side-rail-body .hint-box {
+  margin: 0;
+}
+
+.arena .side-rail-body .section-title {
+  margin: 0 0 6px;
+  font-size: 0.8125rem;
+}
+
+.arena .side-rail-body .history-list {
+  margin-top: 0;
+}
+
+.arena .side-rail-body .opponent-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* 벌점 내역(PenaltyList): 점, 내용, 오른쪽 끝의 벌점. 아래에 합계와 설명. */
+.penalty-empty {
+  margin: 0;
+}
+
+.penalty-rows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-size: 0.78125rem;
+  line-height: 20px;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.penalty-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.penalty-dot {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.penalty-what {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-body);
+}
+
+.penalty-time {
+  color: var(--muted);
+}
+
+.penalty-amount {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 맞힌 뒤에 연 힌트: 점수에 들지 않았다. "맞힌 뒤" 글자와 지운 줄로 함께 알린다. */
+.penalty-row.is-excluded .penalty-amount {
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.penalty-excluded {
+  margin-left: 2px;
+}
+
+.penalty-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding-top: 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-top: 1px solid var(--border);
+}
+
+.penalty-note {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+/* ---------- 64rem 이상이고 40rem 이상 높을 때: 띠 아래 한 줄에 문제 | 편집기 | 오른쪽 패널 ---------- */
+
+/* 문제 판의 너비는 오른쪽 패널을 열든 닫든 같다. 패널의 너비(접힘 52px, 펼침 320px, 80rem보다 좁은 창에서는 280px, shell.css)는
+   편집기만 내준다(시안: 문제 flex 1 1 400px, 편집기 flex 999 1 620px). 문제 판은 줄 너비(100%)로만 정한다: 1440px 화면에서
+   400px쯤, 1024px 화면에서 16rem(가장 좁을 때)이고, 더 넓은 화면에서는 조금씩 넓어지다 36rem에서 멈춘다. 편집기는 남는
+   자리를 모두 갖고, 가장 좁은 앱 화면(64rem)에서 패널을 열어도 18rem보다 좁아지지 않는다.
+   줄의 높이는 남은 화면 높이로 정해지고(shell.css의 .app-main.is-app), 판들은 그 안에서 스크롤한다. */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .arena {
+    grid-template-columns: minmax(16rem, min(36rem, calc((100% - 12rem) * 0.345))) minmax(18rem, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .arena > .battle-bar {
+    grid-column: 1 / -1;
+  }
+
+  .arena-problem {
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  /* 편집기가 머리 줄과 아래 줄 사이를 채운다(높이가 정해진 판 → flex 칸 → 편집기). */
+  .arena .code-editor {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+}
+
+/* ---------- 오른쪽 패널 "기록" 칸의 BattlePanels ---------- */
+
+/* 시간 끝·결과 화면에 나오는 같은 목록은 battle.css가 .battle-stage 아래에서 꾸민다. */
+
+/* 내 제출, 상대의 제출 목록의 시각("05:12", BattlePanels의 ElapsedTime) */
+.arena .history-time.battle-elapsed {
+  min-width: 3.5rem;
+}
+
+/* 상대의 상태와 수(BattlePanels의 OpponentPanel) */
+.arena .opponent-state {
+  margin: 0;
+  font-weight: 600;
+}
+
+.arena .opponent-counts {
+  margin: 0 0 0.5rem;
+  font-size: 0.8125rem;
+}

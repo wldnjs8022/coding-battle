@@ -1,0 +1,611 @@
+/* 로그인한 뒤의 틀(components/Layout.tsx): 왼쪽 아이콘 레일 + 오른쪽(얇은 헤더 + 본문).
+   좁은 화면(48rem 미만)에서는 레일이 위쪽 가로 막대가 되고, 그 아래에 헤더와 본문이 온다.
+   로그인과 없는 페이지 화면은 이 틀 밖에 있다(자기 <main>을 그린다). */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* ---------- 레일 (좁은 화면: 위쪽 가로 막대) ---------- */
+
+.app-rail {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--rail);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.app-nav-list {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: var(--radius-control);
+}
+
+a.app-nav-link:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* 지금 있는 메뉴(aria-current="page" 또는 "true"). 색만으로 알리지 않도록 강조 막대(좁은 화면은 아래, 넓은 화면은
+   왼쪽)와 굵은 글자, 한 단계 밝은 바탕을 함께 쓴다. aria-current가 없을 때는 속성 자체가 빠진다(Layout의 NavItem). */
+a.app-nav-link[aria-current] {
+  font-weight: 600;
+  color: var(--text);
+  background: var(--nav-active);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.app-nav-link[aria-current] svg {
+  color: var(--accent);
+}
+
+/* ---------- 헤더 ---------- */
+
+.app-column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 왼쪽: "코테 대결 › 문제" 같은 위치 글(제목도 랜드마크도 아니다). 오른쪽: 닉네임과 로그아웃. 좁으면 줄을 바꾼다. */
+.app-header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  min-height: var(--header-height);
+  padding: 6px 16px;
+  font-size: 0.8125rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.app-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.app-crumbs a {
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.app-crumbs a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.app-crumb-sep {
+  flex: none;
+  color: var(--faint);
+}
+
+.app-crumb-current {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.app-user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+/* 닉네임은 최대 20자이고 띄어쓰기가 없을 수 있어서 아무 곳에서나 줄을 바꾼다(좁은 화면에서 옆으로 밀리지 않게). */
+.app-nickname {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 본문 ---------- */
+
+/* position: relative — 안에서 스크롤할 때(is-app) .visually-hidden 같은 absolute 요소가 <main> 밖으로 빠져나가
+   문서 높이를 늘리지 않게(문서가 스크롤되지 않게) <main>을 그 요소들의 기준 상자로 둔다. 스크롤하는 판도 같은 이유로
+   position: relative다(.pane, .pane-body, .side-rail). */
+.app-main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 문서처럼 읽는 화면(문제 목록, 로비, 대기실, 결과)은 가운데 좁은 틀에 담는다. 여백은 48rem 이상에서 24px. */
+:root {
+  --page-padding: 20px 16px 48px;
+}
+
+.page {
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: var(--page-padding);
+}
+
+/* 앱처럼 쓰는 화면(문제 풀기, 대결 중)은 넓게 쓴다. 칸 배치(grid)는 화면마다 정한다(.practice-page, .arena). */
+.app-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px 16px;
+}
+
+/* .page나 .app-page로 감싸지 않은 내용(대결 화면 청크를 받는 중 같은 안내 한 줄)도 레일에 붙지 않게 여백을 둔다.
+   .page와 한 규칙으로 묶지 않는다: 빌드(압축)가 :has()가 든 목록을 :is()로 감싸 .page의 우선순위를 올려 버린다.
+   그래서 두 규칙이 같은 변수(--page-padding)를 읽는다. */
+.app-main:not(:has(.page, .app-page)) {
+  padding: var(--page-padding);
+}
+
+/* ---------- 48rem(768px) 이상: 왼쪽 세로 레일 ---------- */
+
+@media (min-width: 48rem) {
+  .app-shell {
+    flex-direction: row;
+  }
+
+  /* 문서가 길어 스크롤해도 메뉴가 보이도록 레일을 화면 높이로 붙여 둔다. 레일은 본문 옆에 있으므로 무엇도 가리지 않는다. */
+  .app-rail {
+    position: sticky;
+    top: 0;
+    flex: 0 0 var(--rail-width);
+    flex-direction: column;
+    gap: 16px;
+    width: var(--rail-width);
+    height: 100vh;
+    height: 100dvh;
+    padding: 12px 0;
+    overflow-y: auto;
+    border-right: 1px solid var(--border-subtle);
+    border-bottom: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .app-nav-list {
+    flex-direction: column;
+  }
+
+  /* 아이콘 위, 11px 이름 아래 */
+  .app-nav-link {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    width: 44px;
+    min-height: 0;
+    padding: 8px 0;
+    font-size: 0.6875rem;
+  }
+
+  a.app-nav-link[aria-current] {
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  :root {
+    --page-padding: 24px 24px 64px;
+  }
+}
+
+/* ---------- 64rem 이상이고 40rem 이상 높을 때: 앱 화면은 화면 높이에 맞춘다 ---------- */
+
+/* 문제 풀기(/problems/:slug)와 대결 방(/battles/:id)에서는 Layout이 틀과 <main>에 is-app을 붙인다.
+   이때 문서 자체는 스크롤하지 않고, <main>이 헤더 아래 남은 높이를 채운다. 그 안의 .app-page는 남은 높이를 채우는
+   grid이고, 판(.pane-body 등)이 각자 안에서 스크롤한다. 문서 같은 내용(대기실, 결과, 불러오는 중)은 그냥 흐르고
+   <main>이 스크롤한다. 이 크기보다 작으면 모두 보통 문서처럼 흐른다. */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .app-shell.is-app {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .app-shell.is-app .app-column {
+    min-height: 0;
+  }
+
+  .app-main.is-app {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - var(--header-height));
+    height: calc(100dvh - var(--header-height));
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  .app-main.is-app .app-page {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+/* ---------- 오른쪽 접이식 패널 (components/SideRail.tsx) ---------- */
+
+/* 기본(좁거나 낮은 화면, 문서처럼 흐를 때): 일 칸들 아래에 가로로 긴 패널.
+   닫힘 = 버튼 한 줄(.side-rail-strip), 열림 = 펼칠 수 있는 칸을 위아래로 쌓은 목록(.side-rail-panel). */
+.side-rail {
+  position: relative;
+  min-width: 0;
+}
+
+.side-rail-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pane);
+}
+
+.side-rail-strip-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--tone-text, var(--text-secondary));
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.side-rail-strip-button:hover {
+  background: var(--hover);
+}
+
+/* 칸 아이콘은 넘겨받은 크기와 상관없이 여기서 맞춘다(CSS가 SVG의 width/height 속성보다 우선한다). */
+.side-rail-strip-button > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--tone, var(--text-secondary));
+}
+
+.side-rail-expand > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.side-rail-tile svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* 패널 안의 버튼은 패널(스크롤 칸) 가장자리에 붙어 있어 바깥 포커스 테두리가 잘린다. 안쪽에 그린다. */
+.side-rail-strip-button:focus-visible,
+.side-rail-toggle:focus-visible,
+.side-rail-collapse:focus-visible {
+  outline-offset: -2px;
+}
+
+.side-rail-strip-label {
+  color: var(--text-secondary);
+}
+
+.side-rail-badge {
+  flex: none;
+  padding: 0 6px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--tone-text, var(--text-secondary));
+  white-space: nowrap;
+  background: var(--tone-bg, var(--surface-raised));
+  border-radius: var(--radius-chip);
+  font-variant-numeric: tabular-nums;
+}
+
+.side-rail-expand {
+  margin-left: auto;
+}
+
+/* 회색(neutral) 칸의 아이콘 칸과 배지 바탕. 기본 회색 바탕(--surface-raised)은 펼친 칸 머리의 바탕과 같아서 거기서는 배지가
+   맨 글자처럼 보인다. 한 단계 밝은 바탕을 써서 접힌 줄에서도, 펼친 칸 머리에서도(마우스를 올렸을 때도) 같은 알약 모양이 되게 한다. */
+.side-rail .tone-neutral {
+  --tone-bg: var(--track);
+}
+
+/* 좁은 화면(36rem 미만)에서는 접힌 줄의 버튼이 한 줄에 다 들어가지 않는다. 들쭉날쭉하게 줄을 바꾸지 않도록 같은 너비의 두 칸
+   grid로 놓는다(대결 화면: AI 힌트 · 벌점 내역 / 기록 · 펼치기). "펼치기"는 늘 마지막 칸이고 칸의 오른쪽 끝에 붙인다(넓을 때
+   줄의 오른쪽 끝에 있는 것과 같다). 칸 수가 홀수라 "펼치기"가 혼자 한 줄에 남으면 그 줄을 채운다. 버튼 이름은 그대로다. */
+@media (max-width: 35.99rem) {
+  .side-rail-strip {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .side-rail-strip-button {
+    min-width: 0;
+    padding: 0 10px;
+  }
+
+  .side-rail-expand {
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .side-rail-expand:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 넓은 화면에서만 보이는 것 / 좁은 화면에서만 보이는 것(같은 DOM, CSS로만 바꾼다) */
+.side-rail-when-column {
+  display: none;
+}
+
+.side-rail-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.side-rail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0 4px;
+}
+
+.side-rail-title {
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.side-rail-collapse {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.side-rail-collapse:hover {
+  background: var(--hover);
+}
+
+/* flex: none — overflow: hidden(둥근 모서리)인 flex 칸은 내용보다 작게 줄어들 수 있다. 그러면 펼친 칸이 많을 때 아래 칸이
+   잘리고 패널(.side-rail-panel)은 스크롤하지 않는다. 내용 높이를 지켜서 넘치면 패널이 스크롤하게 한다. */
+.side-rail-sections {
+  flex: none;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pane);
+}
+
+.side-rail-section + .side-rail-section {
+  border-top: 1px solid var(--border);
+}
+
+.side-rail-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+/* 칸 머리: 아이콘 칸, 이름(+짧은 배지), 한 줄 요약, "펼치기"/"접기". 버튼 하나가 머리 줄 전체다. */
+.side-rail-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 12px 12px 14px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.side-rail-toggle:hover {
+  background: var(--hover);
+}
+
+.side-rail-toggle[aria-expanded='true'] {
+  background: var(--surface-raised);
+}
+
+.side-rail-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.side-rail-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text);
+}
+
+.side-rail-summary {
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-rail-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+/* 펼친 칸의 아래 화살표는 위를 본다. 움직임 없이 바로 바뀐다. */
+.side-rail-toggle[aria-expanded='true'] .side-rail-state svg {
+  transform: rotate(180deg);
+}
+
+.side-rail-body {
+  padding: 4px 14px 14px;
+  font-size: 0.8125rem;
+}
+
+/* 칸 내용의 마지막 문단(빈 목록 안내 등)이 전역 p 여백(아래 12px)을 남기지 않게 한다. 그래야 목록으로 끝나는 칸과 아래 여백이
+   같다(14px). 칸 내용 바로 아래와 그 아래 한 단계까지만 본다(AI 힌트 글 안의 목록, 인용 같은 것은 건드리지 않는다). */
+.side-rail-body > :last-child,
+.side-rail-body > * > :last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- 오른쪽 패널: 64rem 이상이고 40rem 이상 높을 때 (오른쪽 세로 칸) ---------- */
+
+/* 닫힘 = 52px 세로 아이콘 줄, 열림 = 320px 패널(창이 80rem보다 좁으면 280px, 아래 규칙). 일 칸(grid)의 마지막 칸이 이 너비를
+   따라간다. 높이는 그 줄의 높이를 채우고, 열린 패널은 안에서 스크롤한다. */
+@media (min-width: 64rem) and (min-height: 40rem) {
+  .side-rail {
+    display: flex;
+    flex-direction: column;
+    width: 52px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .side-rail.is-open {
+    width: 20rem;
+  }
+
+  .side-rail-strip {
+    flex: 1 1 auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 0;
+    padding: 8px 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  /* 아이콘 위, 10px 이름 아래, 배지는 오른쪽 위 모서리 */
+  .side-rail-strip-button {
+    flex: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 44px;
+    min-height: 48px;
+    padding: 6px 2px;
+    font-size: 0.625rem;
+    text-align: center;
+  }
+
+  .side-rail-strip-button .side-rail-badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    padding: 0 4px;
+    font-size: 0.59375rem;
+    line-height: 14px;
+  }
+
+  .side-rail-expand {
+    min-height: 40px;
+    margin: auto 0 0;
+  }
+
+  .side-rail-when-column {
+    display: block;
+  }
+
+  .side-rail-when-stacked {
+    display: none;
+  }
+
+  /* 패널은 늘 열린 너비(320px)로 그려 두고 .side-rail이 너비를 바꾸며 가린다(열리는 동안 글자가 다시 줄 바꿈되지 않게). */
+  .side-rail-panel {
+    flex: 1 1 auto;
+    width: 20rem;
+    min-height: 0;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+/* 창이 80rem보다 좁으면(64rem~80rem, 앱 모드) 열린 패널을 280px로 줄여 편집기 자리를 남긴다. 열린 너비와 패널 너비를 함께
+   바꾼다(패널이 .side-rail보다 넓으면 overflow: hidden에 잘리고, 열리는 동안 글자가 다시 줄 바꿈된다). 높이 조건을 빼면 낮고
+   넓은 창에서 아래에 쌓인(가로로 꽉 찬) 패널까지 좁아진다. 패널 안에서는 칸 요약이 한 줄에 다 들어가지 않을 수 있어서
+   잘라 내지 않고 다음 줄로 넘긴다. */
+@media (min-width: 64rem) and (max-width: 79.99rem) and (min-height: 40rem) {
+  .side-rail.is-open,
+  .side-rail-panel {
+    width: 17.5rem;
+  }
+
+  .side-rail-summary {
+    white-space: normal;
+  }
+}
+
+/* 너비만 움직인다. 움직임을 줄이도록 설정한 사용자에게는 바로 바뀐다. transform은 쓰지 않는다(편집기 팝업 위치). */
+@media (min-width: 64rem) and (min-height: 40rem) and (prefers-reduced-motion: no-preference) {
+  .side-rail {
+    transition: width 0.16s ease-out;
+  }
+}

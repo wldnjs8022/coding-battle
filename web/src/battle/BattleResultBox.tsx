@@ -31,7 +31,8 @@ interface BattleResultBoxProps {
  * 상자는 aria-live 영역이라 "제출하는 중…" → "채점 대기 중…" → "맞았습니다"처럼 바뀔 때마다 읽힌다.
  * 상자에 나오지 않는 제출의 판정과, 맞혔다는 것(점수와 함께)은 방 화면의 알림이 읽는다(battleText.ts의 describeMyChanges).
  * 그러려고 방 상태(battleRoomState.ts의 resultBox)도 아래와 같은 규칙으로 상자가 보여 주는 제출을 따라간다. 규칙을 바꾸면
- * 둘을 함께 바꾼다.
+ * 둘을 함께 바꾼다. 그래서 이 상자는 대결 중에 늘 보이는 곳(편집기 판의 아래 줄, 제출 버튼 옆)에 둔다.
+ * 아래 줄이 좁아서 "채점 결과" 제목은 화면 읽기 프로그램에만 남긴다(영역 이름).
  */
 export function BattleResultBox({ view, submit, messages, loadMessage }: BattleResultBoxProps) {
   let shownId: number | null = null
@@ -66,8 +67,8 @@ export function BattleResultBox({ view, submit, messages, loadMessage }: BattleR
   }
 
   return (
-    <section aria-labelledby="battle-result-title">
-      <h2 id="battle-result-title" className="section-title">
+    <section className="arena-result" aria-labelledby="battle-result-title">
+      <h2 id="battle-result-title" className="visually-hidden">
         채점 결과
       </h2>
       {/* aria-live 영역은 처음부터 화면에 있어야 안의 글자가 바뀔 때 읽어 준다. 그래서 늘 그려 둔다. */}

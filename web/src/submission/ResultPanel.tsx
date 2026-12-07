@@ -10,7 +10,11 @@ interface ResultPanelProps {
   onRetry: (id: number) => void
 }
 
-/** 채점 결과 상자. 상태가 바뀔 때마다 화면 읽기 프로그램이 새 내용을 읽어 준다. */
+/**
+ * 채점 결과 상자. 상태가 바뀔 때마다 화면 읽기 프로그램이 새 내용을 읽어 준다.
+ * 문제 화면에서는 편집기 판의 아래 줄(제출 버튼 왼쪽)에 놓인다. 상자 내용이 무엇인지 스스로 말하므로 "채점 결과" 제목은
+ * 눈에서만 숨기고, 영역 이름과 제목 이동용으로 남겨 둔다.
+ */
 export function ResultPanel({ state, onRetry }: ResultPanelProps) {
   const done = state.phase === 'done' ? state.submission : null
   const boxRef = useRef<HTMLDivElement>(null)
@@ -30,8 +34,8 @@ export function ResultPanel({ state, onRetry }: ResultPanelProps) {
   }
 
   return (
-    <section aria-labelledby="result-title">
-      <h2 id="result-title" className="section-title">
+    <section className="result-panel" aria-labelledby="result-title">
+      <h2 id="result-title" className="visually-hidden">
         채점 결과
       </h2>
       {/* aria-live 영역은 처음부터 화면에 있어야 안의 글자가 바뀔 때 읽어 준다. 그래서 늘 그려 둔다. */}
@@ -138,7 +142,11 @@ function FailedSummary({ error, id, onRetry }: FailedSummaryProps) {
       <p>{error.detail}</p>
       {/* 제출은 됐는데 결과를 물어보다 실패했으면 다시 물어볼 수 있다. 제출이 실패했으면 다시 제출하면 된다. */}
       {id !== null && (
-        <button type="button" className="button button-secondary retry-button" onClick={() => onRetry(id)}>
+        <button
+          type="button"
+          className="button button-secondary button-small retry-button"
+          onClick={() => onRetry(id)}
+        >
           결과 다시 확인
         </button>
       )}
