@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { toApiError } from '../api/client.ts'
 import type { BattleParticipant, BattleRules, BattleView } from '../api/types.ts'
+import { IconAlert, IconCheck, IconCopy, IconUser } from '../components/icons.tsx'
 import { formatDuration } from './battleText.ts'
 import { useFocusIfLost } from './useFocusIfLost.ts'
 
@@ -67,48 +68,59 @@ export function WaitingRoom({ view, onReady, onLeave }: WaitingRoomProps) {
       opponent === null ? '준비했어요. 상대가 들어와 준비하면 시작해요.' : '준비했어요. 상대가 준비하면 바로 시작해요.'
   }
 
+  // 넓은 화면: 왼쪽에 초대 코드, 참가자, 버튼을 위에서 아래로, 오른쪽에 규칙. 좁은 화면: 모두 한 줄로 쌓는다.
+  // 읽는 순서(DOM 순서)는 넓이와 상관없이 같다. 대결의 문제는 시작할 때 열리므로 여기에는 문제 이름을 쓰지 않는다.
   return (
-    <div className="battle-narrow">
+    <div className="page battle-stage waiting-page">
       <h1 ref={headingRef} tabIndex={-1}>
         대결 방
       </h1>
-      <InviteCode code={view.inviteCode} />
+      <div className="waiting-layout">
+        <div className="waiting-main">
+          <InviteCode code={view.inviteCode} />
 
-      <section aria-labelledby="players-title">
-        <h2 id="players-title" className="section-title">
-          참가자
-        </h2>
-        <ul className="player-list">
-          <PlayerRow participant={me} isMe />
-          {opponent === null ? (
-            <li className="player-row is-empty">
-              <span className="in-progress">상대를 기다리는 중…</span>
-            </li>
-          ) : (
-            <PlayerRow participant={opponent} isMe={false} />
-          )}
-        </ul>
-      </section>
+          <section className="card players-card" aria-labelledby="players-title">
+            <h2 id="players-title" className="section-title">
+              참가자
+            </h2>
+            <ul className="player-list">
+              <PlayerRow participant={me} isMe />
+              {opponent === null ? (
+                <li className="player-row is-empty">
+                  <span className="avatar avatar-lg avatar-empty" aria-hidden="true">
+                    <IconUser size={14} />
+                  </span>
+                  <span className="in-progress">상대를 기다리는 중…</span>
+                </li>
+              ) : (
+                <PlayerRow participant={opponent} isMe={false} />
+              )}
+            </ul>
+          </section>
 
-      <div className="battle-actions">
-        {/* 준비한 뒤에도 같은 버튼을 남겨 둔다. 사라지면 키보드 포커스가 페이지 맨 앞으로 튄다. */}
-        <button type="button" className="button button-primary" onClick={ready} aria-disabled={busy || me.ready}>
-          {me.ready ? '준비했어요' : '준비'}
-        </button>
-        <button type="button" className="button button-secondary" onClick={leave} aria-disabled={busy}>
-          나가기
-        </button>
+          <div className="waiting-controls">
+            <div className="battle-actions">
+              {/* 준비한 뒤에도 같은 버튼을 남겨 둔다. 사라지면 키보드 포커스가 페이지 맨 앞으로 튄다. */}
+              <button type="button" className="button button-primary" onClick={ready} aria-disabled={busy || me.ready}>
+                {me.ready ? '준비했어요' : '준비'}
+              </button>
+              <button type="button" className="button button-danger" onClick={leave} aria-disabled={busy}>
+                나가기
+              </button>
+            </div>
+            <p className="field-hint" role="status">
+              {readyNote}
+            </p>
+            {error !== null && (
+              <p className="error-box" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <RulesSummary rules={view.rules} />
       </div>
-      <p className="field-hint" role="status">
-        {readyNote}
-      </p>
-      {error !== null && (
-        <p className="error-box" role="alert">
-          {error}
-        </p>
-      )}
-
-      <RulesSummary rules={view.rules} />
     </div>
   )
 }
@@ -137,8 +149,11 @@ function InviteCode({ code }: { code: string }) {
     note = '복사하지 못했어요. 코드를 직접 골라 복사해 주세요.'
   }
 
+  // 코드는 고를 수 있는 글자로 둔다(user-select를 막지 않는다). 복사하지 못하면 직접 골라 복사하라고 안내하기 때문이다.
+  // 복사한 뒤에는 버튼의 그림이 체크로, 복사하지 못했으면 경고 그림으로 바뀌고 안내도 안내 색으로 보인다(색만으로 알리지 않는다).
+  // 안내는 늘 같은 role=status 요소이고 클래스와 글자만 바뀐다.
   return (
-    <section className="invite-card" aria-labelledby="invite-title">
+    <section className="card invite-card" aria-labelledby="invite-title">
       <h2 id="invite-title" className="section-title">
         초대 코드
       </h2>
@@ -148,25 +163,41 @@ function InviteCode({ code }: { code: string }) {
           <span className="visually-hidden">{[...code].join(' ')}</span>
         </p>
         <button type="button" className="button button-secondary" onClick={copy}>
+          {copyState === 'copied' ? <IconCheck /> : copyState === 'failed' ? <IconAlert /> : <IconCopy />}
           복사
         </button>
       </div>
-      <p className="field-hint" role="status">
+      <p className={copyState === 'failed' ? 'field-hint invite-note is-failed' : 'field-hint invite-note'} role="status">
         {note}
       </p>
     </section>
   )
 }
 
+/** 이니셜 동그라미에 넣을 글자: 닉네임의 첫 글자(영문은 대문자). 닉네임은 그 옆에 글자로 쓰므로 동그라미는 장식이다. */
+function initialOf(nickname: string): string {
+  return ([...nickname][0] ?? '').toUpperCase()
+}
+
+/**
+ * 참가자 한 줄: 이니셜, 닉네임(최대 20자, 띄어쓰기 없이도 줄을 바꾼다), "나"·"방장" 칩, 오른쪽에 준비 상태 칩.
+ * 준비 상태는 색과 함께 글자("준비 완료"/"준비 전")와 체크 표시로도 알린다. 이 줄은 live 영역이 아니다(상대의 준비는
+ * 방 화면의 알림이 읽어 준다).
+ */
 function PlayerRow({ participant, isMe }: { participant: BattleParticipant; isMe: boolean }) {
   return (
     <li className="player-row">
-      <span className="player-name">
-        {participant.nickname}
-        {isMe && <span className="muted"> (나)</span>}
+      <span className="avatar avatar-lg" aria-hidden="true">
+        {initialOf(participant.nickname)}
       </span>
-      {participant.host && <span className="badge">방장</span>}
-      <span className={participant.ready ? 'player-ready verdict-ac' : 'player-ready muted'}>
+      {/* {' '}: 칩 사이를 화면 읽기 프로그램이 띄어 읽게 둔다(flex 안이라 화면에는 빈칸이 생기지 않는다). */}
+      <span className="player-id">
+        <span className="player-name">{participant.nickname}</span>{' '}
+        {isMe && <span className="chip chip-accent">나</span>}{' '}
+        {participant.host && <span className="chip">방장</span>}
+      </span>{' '}
+      <span className={participant.ready ? 'chip chip-success player-ready' : 'chip chip-outline player-ready'}>
+        {participant.ready && <IconCheck size={12} strokeWidth={2.4} />}
         {participant.ready ? '준비 완료' : '준비 전'}
       </span>
     </li>
@@ -182,7 +213,7 @@ function RulesSummary({ rules }: { rules: BattleRules }) {
     hintPenalties.push(`AI 힌트 +${formatDuration(rules.aiHintPenaltySeconds)}`)
   }
   return (
-    <section aria-labelledby="rules-title">
+    <section className="card rules-card" aria-labelledby="rules-title">
       <h2 id="rules-title" className="section-title">
         규칙
       </h2>

@@ -2,6 +2,7 @@ import { type SubmitEvent, useState } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router'
 import { login, toApiError } from '../api/client.ts'
 import { saveAuth, useAuthState } from '../auth/authStore.ts'
+import { IconLogo } from '../components/icons.tsx'
 
 // 서버와 같은 규칙: 앞뒤 공백을 뺀 뒤 2~20자의 한글 음절, 영문, 숫자, _
 const NICKNAME_PATTERN = /^[가-힣A-Za-z0-9_]{2,20}$/
@@ -48,12 +49,19 @@ export function LoginPage() {
 
   const expired = searchParams.get('expired') === '1'
 
+  // 로그인 화면은 레일과 헤더가 있는 틀(Layout) 밖에 있다. 가운데 카드 하나: 로고와 이름, 한 줄 설명, 닉네임 입력.
   return (
     <main className="center-page">
       <title>로그인 · 코테 대결</title>
-      <div className="card">
-        <h1 className="card-title">코테 대결</h1>
-        <p className="muted">닉네임만 정하면 바로 시작할 수 있어요.</p>
+      <div className="card center-card">
+        <div className="center-card-brand">
+          {/* 장식이다(아이콘은 aria-hidden). 앱 이름은 옆의 h1이 말한다. */}
+          <span className="logo-tile">
+            <IconLogo strokeWidth={2.2} />
+          </span>
+          <h1 className="card-title">코테 대결</h1>
+        </div>
+        <p className="muted center-card-lead">닉네임만 정하면 바로 시작할 수 있어요.</p>
 
         {expired && (
           <p className="notice" role="status">
@@ -88,7 +96,7 @@ export function LoginPage() {
             </p>
           )}
 
-          <button type="submit" className="button button-primary" disabled={submitting}>
+          <button type="submit" className="button button-primary login-submit" disabled={submitting}>
             {submitting ? '들어가는 중…' : '시작하기'}
           </button>
         </form>

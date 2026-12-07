@@ -10,6 +10,7 @@ import { CancelledView, CountdownView, FinishedView, FinishingView } from '../ba
 import type { BattlePhase } from '../battle/battleView.ts'
 import { useBattleRoom } from '../battle/useBattleRoom.ts'
 import { WaitingRoom } from '../battle/WaitingRoom.tsx'
+import { IconAlert } from '../components/icons.tsx'
 import { preloadCodeEditor } from '../editor/loadCodeEditor.ts'
 
 const PAGE_TITLES: Record<BattlePhase, string> = {
@@ -34,11 +35,18 @@ export function BattleRoomPage() {
 
 function BattleNotFound() {
   return (
-    <div className="empty-state">
+    <div className="page battle-stage battle-center">
       <title>대결을 찾을 수 없어요 · 코테 대결</title>
-      <h1>대결을 찾을 수 없어요</h1>
-      <p className="muted">없는 대결이거나, 내가 참가하지 않은 대결이에요.</p>
-      <Link to="/battles">대결 로비로 돌아가기</Link>
+      <div className="card stage-card">
+        <span className="icon-tile tone-neutral stage-icon" aria-hidden="true">
+          <IconAlert />
+        </span>
+        <h1>대결을 찾을 수 없어요</h1>
+        <p className="muted">없는 대결이거나, 내가 참가하지 않은 대결이에요.</p>
+        <Link to="/battles" className="button button-primary">
+          대결 로비로 돌아가기
+        </Link>
+      </div>
     </div>
   )
 }
@@ -57,7 +65,7 @@ function BattleRoom({ battleId }: { battleId: number }) {
   if (view === null || phase === null) {
     if (load.status === 'failed') {
       return (
-        <div className="battle-narrow">
+        <div className="page battle-stage battle-load-failed">
           <title>대결 · 코테 대결</title>
           <p className="error-box" role="alert">
             {load.error.detail}
@@ -76,8 +84,11 @@ function BattleRoom({ battleId }: { battleId: number }) {
   }
 
   const inProgress = phase === 'countdown' || phase === 'playing'
+  // .battle-room은 단계가 바뀌어도 같은 요소로 남는다(알림 role=log와 연결 안내가 다시 마운트되지 않게). 단계는 data-phase로만
+  // CSS에 알린다. 넓고 높은 화면에서는 <main>의 남은 높이를 채우는 세로 flex라서, 대결 중 화면(div.app-page.arena)이 그 높이를
+  // 채운다. 다른 단계는 div.page 안에서 문서처럼 흐른다(styles/battle.css).
   return (
-    <div className="battle-room">
+    <div className="battle-room" data-phase={phase}>
       <title>{`${PAGE_TITLES[phase]} · 코테 대결`}</title>
       <BattleAnnouncer items={state.announcements} />
       <ConnectionNotice status={state.connection} hidden={phase === 'finished' || phase === 'cancelled'} />
@@ -185,7 +196,7 @@ function BattleAnnouncer({ items }: { items: readonly Announcement[] }) {
  */
 function ConnectionNotice({ status, hidden }: { status: ConnectionStatus; hidden: boolean }) {
   return (
-    <div role="status">
+    <div role="status" className="battle-connection">
       {status === 'lost' && !hidden && (
         <p className="notice">
           실시간 소식을 받지 못하고 있어요. 다시 연결하는 중이에요. 그동안 상대의 소식이 늦게 보일 수 있어요.

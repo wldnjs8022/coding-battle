@@ -4,6 +4,7 @@ import { activeBattleIdOf, createBattle, joinBattle } from '../api/battles.ts'
 import { type ApiError, toApiError } from '../api/client.ts'
 import type { ProblemSummary } from '../api/types.ts'
 import { useApi } from '../api/useApi.ts'
+import { IconBattle, IconUser } from '../components/icons.tsx'
 
 // 서버가 만드는 초대 코드는 6자리 영문 대문자와 숫자다. 대소문자는 가리지 않으므로 대문자로 바꿔 검사한다.
 // 어떤 글자를 쓰는지(0, O, 1, I는 빠진다)는 서버만 알면 된다. 없는 코드는 서버가 INVITE_CODE_NOT_FOUND로 알려 준다.
@@ -65,7 +66,7 @@ export function BattleLobbyPage() {
   }
 
   return (
-    <>
+    <div className="page lobby-page">
       <title>대결 · 코테 대결</title>
       <h1>대결</h1>
       <p className="muted lobby-intro">
@@ -73,11 +74,18 @@ export function BattleLobbyPage() {
         낮은 쪽이 이겨요. 탭 두 개에 서로 다른 닉네임으로 로그인하면 혼자서도 해 볼 수 있어요.
       </p>
 
+      {/* 두 카드는 넓으면 나란히, 좁으면 위아래로 놓는다. 버튼은 카드 맨 아래에 맞춘다. 한 카드에 에러 상자가 생기면 높이를
+          맞추지 않고 각 버튼을 제 내용 바로 아래에 둔다(styles/battle.css). */}
       <div className="lobby-grid">
-        <section className="lobby-card" aria-labelledby="create-title">
-          <h2 id="create-title" className="section-title">
-            방 만들기
-          </h2>
+        <section className="card lobby-card" aria-labelledby="create-title">
+          <div className="lobby-card-head">
+            <span className="icon-tile tone-accent" aria-hidden="true">
+              <IconBattle />
+            </span>
+            <h2 id="create-title" className="section-title">
+              방 만들기
+            </h2>
+          </div>
           <form className="lobby-form" onSubmit={handleCreate}>
             <label htmlFor="battle-problem">문제</label>
             <select
@@ -101,16 +109,23 @@ export function BattleLobbyPage() {
                 : '문제는 대결이 시작될 때 두 사람에게 열려요.'}
             </p>
             {createError !== null && <LobbyError error={createError} />}
-            <button type="submit" className="button button-primary" aria-disabled={creating}>
-              {creating ? '만드는 중…' : '방 만들기'}
-            </button>
+            <div className="lobby-submit">
+              <button type="submit" className="button button-primary" aria-disabled={creating}>
+                {creating ? '만드는 중…' : '방 만들기'}
+              </button>
+            </div>
           </form>
         </section>
 
-        <section className="lobby-card" aria-labelledby="join-title">
-          <h2 id="join-title" className="section-title">
-            초대 코드로 들어가기
-          </h2>
+        <section className="card lobby-card" aria-labelledby="join-title">
+          <div className="lobby-card-head">
+            <span className="icon-tile tone-neutral" aria-hidden="true">
+              <IconUser />
+            </span>
+            <h2 id="join-title" className="section-title">
+              초대 코드로 들어가기
+            </h2>
+          </div>
           <form className="lobby-form" onSubmit={handleJoin} noValidate>
             <label htmlFor="invite-code">초대 코드</label>
             <input
@@ -132,13 +147,15 @@ export function BattleLobbyPage() {
               {codeError ?? '6자리 영문과 숫자예요. 대소문자는 가리지 않아요.'}
             </p>
             {joinError !== null && <LobbyError error={joinError} />}
-            <button type="submit" className="button button-primary" aria-disabled={joining}>
-              {joining ? '들어가는 중…' : '들어가기'}
-            </button>
+            <div className="lobby-submit">
+              <button type="submit" className="button button-primary" aria-disabled={joining}>
+                {joining ? '들어가는 중…' : '들어가기'}
+              </button>
+            </div>
           </form>
         </section>
       </div>
-    </>
+    </div>
   )
 }
 

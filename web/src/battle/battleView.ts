@@ -8,6 +8,7 @@ import type {
   BattleView,
   OpponentSubmission,
   SubmissionStatus,
+  Verdict,
 } from '../api/types.ts'
 
 // 대결 화면이 들고 있는 BattleView를 고치는 순수 함수들. React와 네트워크를 모른다.
@@ -464,4 +465,193 @@ export function secondsSinceStart(view: BattleView, time: string): number | null
 /** 채점이 끝나지 않은 제출이 하나라도 있으면 true. 시간이 끝났을 때 무엇을 기다리는지 알려 주는 데 쓴다. */
 export function hasPendingSubmission(view: BattleView): boolean {
   return [...view.mySubmissions, ...view.opponentSubmissions].some((submission) => submission.status !== 'DONE')
+}
+
+// ---------- 벌점 내역(6단계) ----------
+
+/** 벌점 내역의 틀린 제출 한 줄 */
+export interface WrongPenaltyRow {
+  submissionId: number
+  /** 시작한 뒤 제출할 때까지 지난 초(내림). 시작 시각을 모르면 null */
+  elapsedSeconds: number | null
+  verdict: Verdict
+  /** 처음 틀린 테스트의 이름(예: "02"). 없으면 null */
+  failedCase: string | null
+  penaltySeconds: number
+}
+
+/** 벌점 내역의 힌트 한 줄. 글 힌트는 단계 순서, AI 힌트는 맨 뒤다. */
+export interface HintPenaltyRow {
+  /** 1, 2는 글 힌트, AI_HINT_LEVEL(3)은 AI 힌트 */
+  level: number
+  ai: boolean
+  /** 이 힌트의 벌점(초). 서버가 힌트와 함께 보낸 값이고, 글이 아직 없으면 규칙(rules)의 값이다. */
+  penaltySeconds: number
+  /** 점수에 들었는지. 맞힌 뒤(정답을 제출한 뒤)에 연 힌트만 false다. 아직 못 맞혔으면 모두 true다. */
+  counted: boolean
+}
+
+/** penaltyBreakdown의 결과. 합계는 모두 초다. */
+export interface PenaltyBreakdown {
+  /** 점수에 드는 틀린 제출. 오래된 것부터 */
+  wrong: WrongPenaltyRow[]
+  /** 연 힌트. 글 힌트 단계 순서, AI 힌트 맨 뒤 */
+  hints: HintPenaltyRow[]
+  /** 틀린 제출의 벌점 합. 늘 틀린 수(wrongCount) × 틀린 벌점이다(wrong의 줄 수와 잠깐 다를 수 있다). */
+  wrongTotal: number
+  /** 점수에 든 글 힌트의 벌점 합 */
+  writtenHintTotal: number
+  /** 점수에 든 AI 힌트의 벌점 */
+  aiTotal: number
+  /** 점수에 든 벌점의 합계. 점수 = 시작한 뒤 지난 초 + total */
+  total: number
+  /** 맞혀서 서버가 점수를 정했으면 true. 그러면 total은 서버의 점수에서 구한 값이다. */
+  final: boolean
+  /** 내역 아래에 덧붙일 설명. 없으면 null */
+  note: string | null
+}
+
+/** 맞힌 뒤에 연 힌트가 있어 힌트 줄의 합과 점수에 든 벌점이 다를 때 덧붙이는 설명 */
+export const HINTS_AFTER_SOLVE_NOTE = '맞힌 뒤에 연 힌트는 벌점에 들지 않아요.'
+
+/** 서버가 틀린 수에 넣는 판정(BattleScoring.evaluate). CE와 SYSTEM_ERROR는 벌점 없이 넘어간다. */
+const WRONG_VERDICTS: ReadonlySet<Verdict> = new Set<Verdict>(['WA', 'TLE', 'MLE', 'RE'])
+
+/**
+ * 서버가 틀린 수를 세는 규칙(api의 BattleScoring.evaluate)을 그대로 따라 점수에 드는 틀린 제출을 고른다.
+ * 제출 순서(제출 시각, 같으면 id)로 훑으며, 채점이 끝나지 않은 제출을 만나면 멈추고(그 제출이 정답일 수 있다), 맞은 제출(AC)을
+ * 만나도 멈춘다(그 뒤는 세지 않는다). 틀렸습니다, 시간 초과, 메모리 초과, 런타임 에러를 세고 컴파일 에러와 채점 오류는 넘어간다.
+ */
+function wrongPenaltyRows(view: BattleView, submissions: readonly BattleSubmission[]): WrongPenaltyRow[] {
+  const rows: WrongPenaltyRow[] = []
+  for (const submission of [...submissions].sort(bySubmittedAt)) {
+    const { verdict } = submission
+    // 판정 없이 DONE인 제출은 서버에서는 오류다. 화면에서는 더 셀 수 없으니 채점 중인 제출처럼 멈춘다.
+    if (submission.status !== 'DONE' || verdict === null || verdict === 'AC') {
+      break
+    }
+    if (WRONG_VERDICTS.has(verdict)) {
+      rows.push({
+        submissionId: submission.id,
+        elapsedSeconds: secondsSinceStart(view, submission.submittedAt),
+        verdict,
+        failedCase: submission.failedCase,
+        penaltySeconds: view.rules.wrongPenaltySeconds,
+      })
+    }
+  }
+  return rows
+}
+
+/**
+ * 참가자가 연 힌트를 벌점 줄로 만든다. 글 힌트는 단계 순서, AI 힌트는 맨 뒤다(힌트는 이 순서로만 열 수 있다).
+ * 글이 아직 오지 않은 힌트(HINT_USED 소식이 다시 받는 뷰보다 먼저 왔다)도 연 수(hintsUsed, aiHintUsed)대로 넣고 벌점은 규칙에서
+ * 가져온다. 그래야 줄의 합이 "지금 맞히면" 점수에 든 힌트 벌점과 같다.
+ */
+function openedHintRows(view: BattleView, participant: BattleParticipant, hints: readonly BattleHint[]) {
+  const { rules } = view
+  const written = new Map(hints.filter((hint) => !hint.ai).map((hint) => [hint.level, hint]))
+  const writtenLevels = new Set([...written.keys()])
+  for (let level = 1; level <= writtenHintsUsed(participant); level++) {
+    writtenLevels.add(level)
+  }
+  const rows: Omit<HintPenaltyRow, 'counted'>[] = [...writtenLevels]
+    .sort((a, b) => a - b)
+    .map((level) => ({
+      level,
+      ai: false,
+      penaltySeconds: written.get(level)?.penaltySeconds ?? rules.hintPenaltySeconds.at(level - 1) ?? 0,
+    }))
+  const aiHint = hints.find((hint) => hint.ai)
+  if (aiHint !== undefined) {
+    rows.push({ level: aiHint.level, ai: true, penaltySeconds: aiHint.penaltySeconds })
+  } else if (participant.aiHintUsed) {
+    rows.push({ level: AI_HINT_LEVEL, ai: true, penaltySeconds: rules.aiHintPenaltySeconds })
+  }
+  return rows
+}
+
+/**
+ * 맞힌 사람의 점수에 든 힌트 벌점(serverHintSeconds)에 맞는, 앞에서부터 센 힌트 줄 수. 힌트는 1단계, 2단계, AI 순서로만
+ * 열리고(AI 힌트의 시각은 답을 받아 적은 때라서 글 힌트보다 늦다) 서버는 정답 제출보다 먼저 연 것만 세므로, 점수에 든 힌트는
+ * 늘 앞쪽 몇 줄이다. 서버의 대결 시각은 밀리초까지만 있어서(BattleClock) 화면이 계산한 맞힌 때의 초는 서버와 같다. 그래서
+ * 합이 딱 맞는 줄 수만 받는다. 같은 합이면 긴 쪽(벌점 0초 줄을 넣은 쪽)을 고른다. 0초 줄은 합을 바꾸지 않으므로, 정말로 빠진
+ * 줄 뒤에 있을 때만 빠진 줄이 된다(힌트는 차례로 열리고 AI 힌트의 벌점은 늘 0보다 크다).
+ * 맞는 줄 수가 없으면(규칙이 바뀌는 등 예상 밖) null
+ */
+function countedHintPrefix(rows: readonly { penaltySeconds: number }[], serverHintSeconds: number): number | null {
+  let best: number | null = null
+  let bestGap = Number.POSITIVE_INFINITY
+  let sum = 0
+  for (let count = 0; count <= rows.length; count++) {
+    if (count > 0) {
+      sum += rows[count - 1].penaltySeconds
+    }
+    const gap = Math.abs(sum - serverHintSeconds)
+    if (gap <= bestGap) {
+      best = count
+      bestGap = gap
+    }
+  }
+  return bestGap === 0 ? best : null
+}
+
+/**
+ * 내 벌점 내역(현황 띠의 벌점 칸, 오른쪽 패널의 "벌점 내역"). 합계는 점수 계산과 같은 값을 쓴다.
+ *
+ * - 아직 못 맞혔으면: 틀린 벌점 = 틀린 수(wrongCount) × 틀린 벌점, 힌트 벌점 = hintPenaltyTotal(글 힌트와 AI 힌트로 나눈다).
+ *   total은 그 합이라 scoreIfSolvedAt(view, me, now) − 시작한 뒤 지난 초와 같다.
+ * - 틀린 제출 줄(wrong)은 서버의 규칙(wrongPenaltyRows)으로 내 제출에서 고른다. 판정은 소식으로 먼저 오고 틀린 수는
+ *   그 뒤 다시 받은 뷰에서 바뀌므로 줄 수가 잠깐 틀린 수와 다를 수 있다. 그때도 줄은 그대로 두고 합계는 틀린 수로 센다.
+ * - 맞혔으면(final): total = 서버의 점수 − 맞힌 때까지 지난 초(내림). 맞힌 뒤(정답 제출 뒤)에 연 힌트는 서버가 세지 않으므로
+ *   힌트 줄의 합과 다를 수 있다. 그때는 세지 않은 줄을 counted=false로 두고 note(HINTS_AFTER_SOLVE_NOTE)를 단다.
+ * - 힌트를 연 시각은 뷰에 없다(서버가 보내지 않는다). 그래서 힌트 줄은 시각 없이 단계 순서로만 놓는다.
+ *
+ * @param who 누구의 내역인지. 상대는 제출의 실패한 테스트와 힌트 글이 뷰에 없어서 지금은 나('me')만 된다.
+ */
+export function penaltyBreakdown(view: BattleView, who: 'me'): PenaltyBreakdown {
+  const participant = view[who]
+  const { rules } = view
+  const wrong = wrongPenaltyRows(view, view.mySubmissions)
+  const rows = openedHintRows(view, participant, view.myHints)
+  const wrongTotal = participant.wrongCount * rules.wrongPenaltySeconds
+
+  const solvedAt = participant.solved ? participant.solvedAt : null
+  const elapsedAtSolve = solvedAt === null ? null : secondsSinceStart(view, solvedAt)
+  if (participant.scoreSeconds === null || elapsedAtSolve === null) {
+    // 아직 못 맞혔다(또는 점수가 아직 오지 않았다). "지금 맞히면" 점수와 같은 규칙으로 센다.
+    const aiTotal = participant.aiHintUsed ? rules.aiHintPenaltySeconds : 0
+    const writtenHintTotal = hintPenaltyTotal(rules, participant) - aiTotal
+    return {
+      wrong,
+      hints: rows.map((row) => ({ ...row, counted: true })),
+      wrongTotal,
+      writtenHintTotal,
+      aiTotal,
+      total: wrongTotal + writtenHintTotal + aiTotal,
+      final: false,
+      note: null,
+    }
+  }
+
+  const serverTotal = participant.scoreSeconds - elapsedAtSolve
+  const countedRows = countedHintPrefix(rows, serverTotal - wrongTotal)
+  const hints = rows.map((row, index) => ({ ...row, counted: countedRows === null || index < countedRows }))
+  const sumOf = (ai: boolean) =>
+    hints.filter((row) => row.counted && row.ai === ai).reduce((sum, row) => sum + row.penaltySeconds, 0)
+  const writtenHintTotal = sumOf(false)
+  const aiTotal = sumOf(true)
+  // 줄로 맞춰 본 값이 있으면 그것을 쓴다(딱 맞으므로 서버 점수에서 구한 값과 같다). 없으면 서버 점수에서 구한 값이다.
+  const total = countedRows === null ? serverTotal : wrongTotal + writtenHintTotal + aiTotal
+  const nominalTotal = wrongTotal + rows.reduce((sum, row) => sum + row.penaltySeconds, 0)
+  return {
+    wrong,
+    hints,
+    wrongTotal,
+    writtenHintTotal,
+    aiTotal,
+    total,
+    final: true,
+    note: total === nominalTotal ? null : HINTS_AFTER_SOLVE_NOTE,
+  }
 }

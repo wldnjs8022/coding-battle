@@ -21,6 +21,12 @@ export function formatDuration(totalSeconds: number): string {
   return seconds === 0 ? `${minutes}분` : `${minutes}분 ${seconds}초`
 }
 
+/** 벌점의 양 "+25:00", "+5:00"처럼 분:초로(분은 두 자리로 채우지 않는다). 현황 띠의 벌점 칸과 벌점 내역에 쓴다. */
+export function formatPenalty(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds))
+  return `+${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
 /** 연 힌트 수 "2개" 또는 "3개(AI 힌트 포함)". 상대 요약과 결과 표에 쓴다. 벌점이 다른 AI 힌트가 들었는지 알 수 있게 한다. */
 export function hintCountText(participant: BattleParticipant): string {
   return participant.aiHintUsed ? `${participant.hintsUsed}개(AI 힌트 포함)` : `${participant.hintsUsed}개`

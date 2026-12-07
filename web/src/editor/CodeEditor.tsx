@@ -18,24 +18,56 @@ import 'monaco-editor/features/register.all'
 import 'monaco-editor/languages/definitions/java/register'
 // 단어 자동 완성 같은 무거운 계산은 Web Worker에서 돈다. ?worker를 붙이면 Vite가 워커용 파일을 따로 만들어 준다.
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
-import { useSyncExternalStore } from 'react'
 
 self.MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 }
 loader.config({ monaco })
 
-// 편집기 색은 운영체제의 밝은/어두운 테마를 따른다. 테마가 바뀌면 바로 다시 그린다.
-const darkQuery = window.matchMedia('(prefers-color-scheme: dark)')
-
-function subscribeToColorScheme(onChange: () => void) {
-  darkQuery.addEventListener('change', onChange)
-  return () => darkQuery.removeEventListener('change', onChange)
-}
-
-function prefersDark() {
-  return darkQuery.matches
-}
+// 편집기 색은 앱과 같은 어두운 테마 하나다(운영체제의 밝은/어두운 설정을 따르지 않는다).
+// Monaco는 CSS 변수를 읽지 못하므로 styles/tokens.css와 같은 값을 여기에 직접 적는다. 편집기를 만들기 전에 한 번 정해 둔다.
+// Java 문법 색칠(Monarch)은 클래스 이름을 identifier로만 나누므로 type 색은 @어노테이션에만 쓰인다.
+const THEME = 'coding-battle-dark'
+monaco.editor.defineTheme(THEME, {
+  base: 'vs-dark',
+  inherit: true,
+  rules: [
+    { token: '', foreground: 'D5D9E0' },
+    { token: 'keyword', foreground: 'B3A6E6' },
+    { token: 'type', foreground: '8CC6BA' },
+    { token: 'annotation', foreground: '8CC6BA' },
+    { token: 'number', foreground: 'D9B47E' },
+    { token: 'string', foreground: '93CBA3' },
+    { token: 'comment', foreground: '7D8597', fontStyle: 'italic' },
+  ],
+  colors: {
+    'editor.background': '#181C24',
+    'editor.foreground': '#D5D9E0',
+    'editorLineNumber.foreground': '#7D8597',
+    'editorLineNumber.activeForeground': '#C6CCD6',
+    'editorCursor.foreground': '#A9C0E8',
+    'editor.selectionBackground': '#2E3A52',
+    'editor.lineHighlightBackground': '#1F2430',
+    'editor.lineHighlightBorder': '#1F2430',
+    'editorGutter.background': '#181C24',
+    'editorIndentGuide.background1': '#2A2F3A',
+    'editorIndentGuide.activeBackground1': '#4A5263',
+    'editorOverviewRuler.border': '#2A2F3A',
+    // 괄호 짝 색(기본값은 아주 밝은 금색, 분홍, 파랑)을 앱의 색으로 바꾼다.
+    'editorBracketHighlight.foreground1': '#D9B47E',
+    'editorBracketHighlight.foreground2': '#B3A6E6',
+    'editorBracketHighlight.foreground3': '#8CC6BA',
+    'editorBracketHighlight.unexpectedBracket.foreground': '#E9A3A3',
+    'scrollbarSlider.background': '#7D859733',
+    'scrollbarSlider.hoverBackground': '#7D859755',
+    'scrollbarSlider.activeBackground': '#7D859777',
+    'editorWidget.background': '#1C2029',
+    'editorWidget.border': '#2A2F3A',
+    'menu.background': '#1C2029',
+    'menu.border': '#2A2F3A',
+    'focusBorder': '#7FA2DC',
+  },
+})
 
 // 렌더할 때마다 새 객체를 만들면 편집기가 옵션을 매번 다시 적용하므로 밖에 한 번만 만든다.
 const OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
@@ -57,8 +89,6 @@ interface CodeEditorProps {
 
 /** Java 코드 편집기. 부모 요소의 크기를 꽉 채우므로 부모에 높이를 정해 줘야 한다. */
 export default function CodeEditor({ value, onChange }: CodeEditorProps) {
-  const dark = useSyncExternalStore(subscribeToColorScheme, prefersDark)
-
   // Monaco는 테마 색(CSS 변수)을 .monaco-editor와 .monaco-component 요소에만 정해 둔다. 오른쪽 클릭 메뉴는
   // .monaco-editor 바깥(편집기를 담은 div 안의 Shadow DOM)에 그려지므로, 그 div에 monaco-component를 붙여 주지
   // 않으면 메뉴가 색을 받지 못해 배경이 투명해지고 글자가 코드 위에 겹친다.
@@ -68,7 +98,7 @@ export default function CodeEditor({ value, onChange }: CodeEditorProps) {
       language="java"
       value={value}
       onChange={(next) => onChange(next ?? '')}
-      theme={dark ? 'vs-dark' : 'vs'}
+      theme={THEME}
       options={OPTIONS}
       loading="편집기를 불러오는 중…"
     />

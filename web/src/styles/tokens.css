@@ -1,0 +1,78 @@
+/* 색과 글꼴은 모두 여기 변수로 정한다. 다른 CSS 파일에는 #으로 시작하는 색 값을 쓰지 않는다.
+   6단계부터 어두운 테마 하나만 쓴다(13-F 넓게). 밝은 테마를 더할 때는 이 파일에 값만 하나 더 두면 된다.
+   Monaco 편집기는 CSS 변수를 읽지 못하므로 editor/CodeEditor.tsx의 coding-battle-dark 테마에 같은 값을 따로 적어 둔다.
+   대비(WCAG): 글자 색은 모두 쓰이는 바탕에서 4.5:1 이상이다. 예) --muted는 --surface에서 6.3:1, --rail에서 7.1:1,
+   --text-body는 --surface에서 10.1:1, --danger는 --danger-box-bg에서 8.1:1, --on-accent는 --accent에서 7.2:1.
+   --faint(4.4:1)는 줄 번호와 장식에만 쓴다. 꼭 읽어야 하는 글자에는 쓰지 않는다. */
+:root {
+  color-scheme: dark;
+
+  /* 바탕 */
+  --bg: #161a21; /* 페이지 */
+  --rail: #12151b; /* 왼쪽 레일 */
+  --surface: #1c2029; /* 카드, 판, 현황 띠 */
+  --surface-sunken: #181c24; /* 편집기 판, 판 안의 코드 상자 */
+  --surface-raised: #20242e; /* 힌트 칸, 칩 */
+  --hover: #232835; /* 줄과 버튼에 마우스를 올렸을 때 */
+  --nav-active: #1f2531; /* 레일에서 지금 있는 메뉴 */
+  --track: #2a303c; /* 진행 막대의 빈 부분 */
+
+  /* 선 */
+  --border: #2a2f3a; /* 카드 테두리, 나눔선 */
+  --border-subtle: #252a34; /* 헤더와 레일의 나눔선, 판 안의 선 */
+  --border-strong: #626a7c; /* 입력창 테두리. 바탕에서 3:1 이상이라 입력창 자리가 보인다(WCAG 1.4.11) */
+  --scrollbar-thumb: #626a7c; /* 안에서 스크롤하는 칸의 가는 스크롤 막대 손잡이. 판 바탕(--surface)에서 3:1. 길은 비워 둔다 */
+
+  /* 글자 */
+  --text: #e4e7ec;
+  --text-body: #c6ccd6; /* 문제 본문처럼 긴 글 */
+  --text-secondary: #b8bfcb; /* 작은 보조 글자(패널 버튼 이름 등) */
+  --muted: #9aa2b1; /* 이름표, 보조 설명 */
+  --faint: #7d8597; /* 장식 전용 */
+
+  /* 강조(파랑) */
+  --accent: #7fa2dc; /* 주 버튼, 포커스 테두리, 지금 메뉴 표시, 진행 막대 */
+  --accent-hover: #93b1e3;
+  --accent-text: #a9c0e8; /* 링크, 판 안의 작은 제목 */
+  --link-hover: #d4e0f5;
+  --accent-bg: #233046; /* 이니셜 동그라미, 파란 칩 바탕 */
+  --on-accent: #10131a; /* 강조 바탕 위의 글자 */
+  --selection: #2e3a52;
+
+  /* 힌트(노랑), AI(보라) */
+  --amber: #d3b27a;
+  --amber-strong: #b8925a; /* 벌점 막대의 2단계 힌트 칸 */
+  --amber-bg: #2e2a20;
+  --violet: #a797e0;
+  --violet-text: #cfc6f4;
+  --violet-bg: #262340; /* AI 아이콘 칸 */
+  --violet-chip-bg: #2a2645; /* AI 칩 */
+
+  /* 결과와 안내 */
+  --success: #93cba3; /* 맞았습니다, 준비 완료, 풀이 중 */
+  --success-bg: #1a2a22;
+  --danger: #e9a3a3; /* 틀렸습니다, 기권 */
+  --danger-border: #4a2f33;
+  --danger-bg: #1e1a1e; /* 위험 버튼 바탕 */
+  --danger-box-bg: #2a1a1c; /* 에러 상자, 위험 칩 바탕 */
+  --notice: #e3c998; /* 안내(연결 끊김, 워커 안내), 채점 오류 */
+  --notice-bg: #2b2416;
+  --notice-border: #4d3f22;
+
+  /* 로고 칸 */
+  --logo-bg: #1e2430;
+  --logo-border: #2e3543;
+
+  /* 글꼴. 인터넷에서 받지 않는다(앱이 인터넷 없이 돌아가야 한다). 설치돼 있으면 쓰고, 없으면 시스템 글꼴을 쓴다. */
+  --font-sans:
+    Inter, 'Pretendard', system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic',
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'D2Coding', monospace;
+
+  /* 모서리와 틀 크기 */
+  --radius-control: 8px; /* 버튼, 입력창 */
+  --radius-pane: 10px; /* 카드, 판 */
+  --radius-chip: 99px;
+  --rail-width: 56px;
+  --header-height: 48px;
+}
