@@ -5,6 +5,7 @@ import type {
   ErrorResponse,
   LoginRequest,
   LoginResponse,
+  PracticeHint,
   Submission,
 } from './types.ts'
 
@@ -127,7 +128,12 @@ export function login(nickname: string): Promise<LoginResponse> {
   return apiFetch<LoginResponse>('/api/auth/login', { method: 'POST', body, withAuth: false })
 }
 
-/** 코드를 제출한다. 서버는 저장만 하고 바로 답한다. 채점 결과는 getSubmission으로 물어본다. */
+/**
+ * 코드를 제출한다. 서버는 저장만 하고 바로 답한다. 채점 결과는 getSubmission으로 물어본다.
+ * 끝나지 않은 대결에 참여하는 동안에는 어느 문제든 409(PRACTICE_SUBMISSIONS_LOCKED)이고, 서버는 아무것도 저장하지 않는다(물어볼
+ * 제출 id도 없다). 그 대결의 id가 battleId로 온다(activeBattleIdOf). 연습 문제가 대결의 문제와 같아서, 막지 않으면 대결의 문제를
+ * 여기서 먼저 내 보고 맞힌 코드만 대결에 내어 틀린 제출의 벌점을 피할 수 있기 때문이다.
+ */
 export function createSubmission(request: CreateSubmissionRequest): Promise<CreateSubmissionResponse> {
   return apiFetch<CreateSubmissionResponse>('/api/submissions', { method: 'POST', body: request })
 }
@@ -135,4 +141,13 @@ export function createSubmission(request: CreateSubmissionRequest): Promise<Crea
 /** 내 제출 하나를 코드, 채점 결과와 함께 가져온다. */
 export function getSubmission(id: number, signal?: AbortSignal): Promise<Submission> {
   return apiFetch<Submission>(`/api/submissions/${id}`, { signal })
+}
+
+/**
+ * 연습 화면의 글 힌트 한 단계를 가져온다. 벌점은 없다.
+ * 한 번에 한 단계만 받는 것은 열 때마다 서버가 대결 참여 여부를 확인하게 하려는 것이다(둘을 미리 받아 두었다가 대결 중에
+ * 읽을 수 없게). 대결에 참여하는 동안에는 409(PRACTICE_HINTS_LOCKED)이고, 그 대결의 id가 battleId로 온다(activeBattleIdOf).
+ */
+export function getPracticeHint(slug: string, level: number, signal?: AbortSignal): Promise<PracticeHint> {
+  return apiFetch<PracticeHint>(`/api/problems/${encodeURIComponent(slug)}/hints/${level}`, { signal })
 }

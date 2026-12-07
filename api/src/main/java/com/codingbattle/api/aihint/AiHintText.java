@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * </ol>
  * 결과가 빈 글이면(코드 블록뿐이었던 답) 힌트로 쓰지 않는다. battle.AiHintService가 503(AI_HINT_FAILED)으로 답하고 아무것도
  * 적지 않는다. 그림(![](주소))은 여기서 지우지 않는다. 화면의 힌트 상자가 AI 힌트에서는 그림과 코드 블록을 그리지 않는다
- * (web/src/battle/BattlePanels.tsx의 HintBox).
+ * (web/src/battle/HintBox.tsx).
  */
 public final class AiHintText {
 

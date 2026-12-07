@@ -30,6 +30,22 @@ export interface ProblemSummary {
 export interface ProblemDetail extends ProblemSummary {
   /** 문제 본문 (GitHub 스타일 마크다운) */
   statementMd: string
+  /**
+   * 이 문제의 글 힌트 수 (0~2). 힌트의 글은 여기 오지 않는다. 연습 화면은 GET /api/problems/{slug}/hints/{level}로
+   * 한 단계씩 받고(PracticeHint), 대결은 POST /api/battles/{id}/hints로 받는다(BattleHint).
+   */
+  hintCount: number
+}
+
+/**
+ * GET /api/problems/{slug}/hints/{level} 응답. 연습 화면의 글 힌트 한 단계다. 벌점이 없고 서버는 아무것도 적지 않는다.
+ * 끝나지 않은 대결(WAITING, IN_PROGRESS, FINISHING)에 참여하는 동안에는 어느 문제든 409(PRACTICE_HINTS_LOCKED, battleId)다.
+ */
+export interface PracticeHint {
+  /** 1 또는 2 */
+  level: number
+  /** 마크다운. 문제에 적힌 힌트 그대로다 */
+  text: string
 }
 
 /** 제출의 진행 상태. PENDING(저장됨) → JUDGING(채점 중) → DONE(채점 끝) 순서로만 바뀐다. */
@@ -44,7 +60,11 @@ export interface CreateSubmissionRequest {
   code: string
 }
 
-/** POST /api/submissions 응답 (202 Accepted). 서버는 저장만 하고 바로 답하므로 항상 PENDING이다. */
+/**
+ * POST /api/submissions 응답 (202 Accepted). 서버는 저장만 하고 바로 답하므로 항상 PENDING이다.
+ * 끝나지 않은 대결(WAITING, IN_PROGRESS, FINISHING)에 참여하는 동안에는 어느 문제든 409(PRACTICE_SUBMISSIONS_LOCKED, battleId)이고
+ * 서버는 아무것도 저장하지 않는다.
+ */
 export interface CreateSubmissionResponse {
   id: number
   status: 'PENDING'

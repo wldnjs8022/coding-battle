@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import { activeBattleIdOf } from '../api/battles.ts'
 import type { ApiError } from '../api/client.ts'
 import type { Verdict } from '../api/types.ts'
 import { STATUS_LABELS, testCaseLabel, VERDICT_LABELS, verdictClassName, WORKER_HINT_DELAY_MS } from './labels.ts'
@@ -136,11 +138,27 @@ interface FailedSummaryProps {
   onRetry: (id: number) => void
 }
 
+/**
+ * 제출하거나 결과를 물어보다 난 에러. 에러의 문장(detail)을 맨 앞에 둔다. 대개 서버의 문장이고, 서버에 닿지 못했거나 응답을
+ * 읽지 못했으면 client.ts가 만든 문장이다.
+ * 끝나지 않은 대결에 참여 중이라 제출이 막혔으면(PRACTICE_SUBMISSIONS_LOCKED) 문장 아래에 "참여 중인 대결로 가기"를 둔다. 그
+ * 대결이 끝나야 다시 낼 수 있고, 대결 탭을 닫았다면 이 링크가 그 대결로 돌아가는 길이다(대결 로비와 힌트 칸의 같은 링크처럼).
+ * 결과를 물어보는 요청은 잠기지 않으므로 이 링크와 "결과 다시 확인"이 함께 나오지는 않는다. 결과 상자는 패널 밖에 늘 그려 두는
+ * 알림 영역이라 링크의 글자도 문장에 이어 읽힌다.
+ */
 function FailedSummary({ error, id, onRetry }: FailedSummaryProps) {
+  const battleId = activeBattleIdOf(error)
   return (
     <>
       <p>{error.detail}</p>
-      {/* 제출은 됐는데 결과를 물어보다 실패했으면 다시 물어볼 수 있다. 제출이 실패했으면 다시 제출하면 된다. */}
+      {/* 문단으로 감싸 문장 아래 자기 줄에 둔다(styles/practice.css의 .result-battle-link). */}
+      {battleId !== null && (
+        <p className="result-battle-link">
+          <Link to={`/battles/${battleId}`}>참여 중인 대결로 가기</Link>
+        </p>
+      )}
+      {/* 제출은 됐는데 결과를 물어보다 실패했으면 다시 물어볼 수 있다. 제출이 실패했으면 다시 제출하면 된다(대결 때문에
+          막혔으면 그 대결이 끝난 뒤에). */}
       {id !== null && (
         <button
           type="button"

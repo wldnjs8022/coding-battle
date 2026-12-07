@@ -44,7 +44,10 @@ public class Problem {
     private String testsetHash;
 
     /*
-     * 힌트(hints.md의 "## " 제목마다 하나) 중 앞의 두 개. 없으면 null이다. 대결에서 힌트를 연 사람에게만 보여 준다.
+     * 힌트(hints.md의 "## " 제목마다 하나) 중 앞의 두 개. 없으면 null이다. 대결에서는 연 사람에게
+     * (POST /api/battles/{id}/hints), 연습 화면에서는 끝나지 않은 대결에 참여하지 않은 사람에게 한 단계씩
+     * (GET /api/problems/{slug}/hints/{level}, practice.PracticeHintController) 보여 준다. 문제 상세
+     * (ProblemDetailResponse)에는 수(hintCount)만 나간다.
      *
      * 힌트를 어디에 둘지: 제목과 본문처럼 DB에 둔다. 힌트를 열 때마다 문제 폴더를 다시 읽으면 테스트케이스까지 모두 읽고
      * 해시를 다시 내야 하고(ProblemLoader는 폴더를 통째로 읽는다), 그사이 폴더가 바뀌었으면 화면의 본문과 다른 판의 힌트가
@@ -140,7 +143,7 @@ public class Problem {
         return testsetHash;
     }
 
-    /** 대결에서 쓰는 힌트를 1단계부터 차례로. 힌트가 없으면 빈 목록이고, 많아야 두 개다. */
+    /** 대결과 연습 화면에서 쓰는 글 힌트를 1단계부터 차례로. 힌트가 없으면 빈 목록이고, 많아야 두 개다. */
     public List<String> getHints() {
         List<String> hints = new ArrayList<>(2);
         if (hint1Md != null) {

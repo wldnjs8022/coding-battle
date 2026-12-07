@@ -11,6 +11,7 @@ import com.codingbattle.api.user.UserRepository;
 import com.codingbattle.common.judge.JudgeRequestMessage;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -27,26 +28,44 @@ public class SubmissionService {
     private final ProblemRepository problemRepository;
     private final UserRepository userRepository;
     private final OutboxRepository outboxRepository;
+    private final ActiveBattleLookup activeBattleLookup;
 
     public SubmissionService(
             SubmissionRepository submissionRepository,
             ProblemRepository problemRepository,
             UserRepository userRepository,
-            OutboxRepository outboxRepository) {
+            OutboxRepository outboxRepository,
+            ActiveBattleLookup activeBattleLookup) {
         this.submissionRepository = submissionRepository;
         this.problemRepository = problemRepository;
         this.userRepository = userRepository;
         this.outboxRepository = outboxRepository;
+        this.activeBattleLookup = activeBattleLookup;
     }
 
     /**
      * 연습 제출. 제출을 PENDING으로 저장하고 채점 요청을 아웃박스에 적는다({@link #saveAndRequestJudging}).
+     *
+     * <p>끝나지 않은 대결(WAITING, IN_PROGRESS, FINISHING)의 참가자에게는 어느 문제의 연습 제출도 받지 않는다
+     * ({@link ErrorCode#PRACTICE_SUBMISSIONS_LOCKED}, 그 대결의 battleId를 싣는다). 연습 문제는 대결과 같은 문제라서, 연습
+     * 화면에서 먼저 내 보고 맞은 코드만 대결에 내면 틀린 제출의 벌점을 피해 가기 때문이다. 이 순서로 본다. 사용자가 없으면
+     * 401(UNAUTHORIZED), 문제가 없으면 404(PROBLEM_NOT_FOUND), 그다음이 잠금(409)이다. 잠겨 있으면 아무것도 저장하지 않는다
+     * (제출도, 채점 요청도). 본문의 크기(413)와 검사(400)는 이 메서드에 오기 전에 끝난다(SubmissionController).
+     *
+     * <p>대결 제출(battle.BattleService)은 이 메서드를 거치지 않고 {@link #saveAndRequestJudging}을 바로 부르므로 이 잠금과
+     * 상관없다. 참여 중인지는 {@link ActiveBattleLookup}으로 묻는다. 이 패키지가 battle을 모르게 하려는 것이다.
      */
     @Transactional
     public SubmitResponse submit(long userId, SubmitRequest request) {
         // 서명이 맞는 토큰이라도 그사이 DB를 초기화했다면 사용자가 없다. 이때는 다시 로그인하게 한다(/api/me와 같다).
         User user = userRepository.findById(userId).orElseThrow(() -> new ApiException(ErrorCode.UNAUTHORIZED));
         Problem problem = findProblem(request.problemSlug());
+        // 잠그지 않고 읽는다(연습 힌트의 잠금과 같다). 같은 사람의 방 만들기나 들어가기와 겹치면 이 제출이 들어갈 수 있지만,
+        // 그것은 들어가기 바로 전에 낸 제출과 같다. 들어가기 전에 낸 연습 제출은 막지 않으므로(채점되고 결과도 본다) 사용자
+        // 행을 잠가 줄 세울 까닭이 없다.
+        activeBattleLookup.activeBattleIdOf(userId).ifPresent(battleId -> {
+            throw new ApiException(ErrorCode.PRACTICE_SUBMISSIONS_LOCKED, Map.of("battleId", battleId));
+        });
         Submission submission = saveAndRequestJudging(user, problem, request.code(), Instant.now(), null);
         return new SubmitResponse(submission.getId(), submission.getStatus());
     }
