@@ -60,7 +60,11 @@ export interface CreateSubmissionRequest {
   code: string
 }
 
-/** POST /api/submissions 응답 (202 Accepted). 서버는 저장만 하고 바로 답하므로 항상 PENDING이다. */
+/**
+ * POST /api/submissions 응답 (202 Accepted). 서버는 저장만 하고 바로 답하므로 항상 PENDING이다.
+ * 끝나지 않은 대결(WAITING, IN_PROGRESS, FINISHING)에 참여하는 동안에는 어느 문제든 409(PRACTICE_SUBMISSIONS_LOCKED, battleId)이고
+ * 서버는 아무것도 저장하지 않는다.
+ */
 export interface CreateSubmissionResponse {
   id: number
   status: 'PENDING'

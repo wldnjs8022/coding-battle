@@ -258,7 +258,8 @@ export function ProblemWorkspace({ slug, hintCount }: ProblemWorkspaceProps) {
 
         {/* 아래 줄: 왼쪽에 채점 결과(늘 그려 두는 aria-live 영역), 오른쪽에 제출. 읽는 순서와 보이는 순서가 같다.
             편집기에서 Tab으로 나오면(Ctrl+M, macOS는 Ctrl+Shift+M을 누른 뒤 Tab) 결과 상자는 Tab으로 들르지 않으므로
-            (tabIndex=-1) 바로 제출로 간다. "결과 다시 확인" 버튼이나 스크롤되는 긴 채점 설명이 있을 때만 그 앞에 들른다. */}
+            (tabIndex=-1) 바로 제출로 간다. "결과 다시 확인" 버튼, 대결 때문에 제출이 막혔을 때의 "참여 중인 대결로 가기"
+            링크, 스크롤되는 긴 채점 설명이 있을 때만 그 앞에 들른다. */}
         <div className="pane-footer practice-footer">
           <ResultPanel state={judge.state} onRetry={waitFor} />
           {/* 제출 코드 불러오기의 안내와 에러를 읽어 주는 알림 영역. 눈에 보이는 안내와 에러는 오른쪽 패널의 "내 제출" 칸에 있지만,

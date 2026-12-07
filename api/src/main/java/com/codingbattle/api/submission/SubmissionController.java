@@ -28,6 +28,14 @@ public class SubmissionController {
 
     /**
      * 연습 제출. 채점은 따로 돌기 때문에 결과를 기다리지 않고, "받았다"는 뜻의 202와 결과를 볼 주소(Location)를 바로 준다.
+     *
+     * <p>끝나지 않은 대결에 참여하는 동안에는 409(PRACTICE_SUBMISSIONS_LOCKED, 그 대결의 battleId를 싣는다)로 거절한다
+     * (SubmissionService#submit). 이 순서로 본다. 토큰이 없으면 401, 본문이 1MiB를 넘으면 413, 본문 검사에 걸리면
+     * 400(INVALID_REQUEST. 문장은 잠기지 않았을 때와 같다), 토큰의 사용자가 없으면 401, 문제가 없으면 404(PROBLEM_NOT_FOUND),
+     * 그다음이 잠금이다.
+     *
+     * <p>아래의 읽기(제출 하나, 내 제출 목록)는 잠그지 않는다. 대결에 들어가기 전에 낸 연습 제출도 끝까지 채점되므로 그 결과를
+     * 기다리는 연습 화면이 계속 물어볼 수 있어야 하고, 대결 화면도 대결 제출의 설명(컴파일 에러 등)을 제출 하나로 읽는다.
      */
     @PostMapping
     public ResponseEntity<SubmitResponse> submit(

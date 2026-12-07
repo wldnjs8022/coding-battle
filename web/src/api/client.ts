@@ -128,7 +128,12 @@ export function login(nickname: string): Promise<LoginResponse> {
   return apiFetch<LoginResponse>('/api/auth/login', { method: 'POST', body, withAuth: false })
 }
 
-/** 코드를 제출한다. 서버는 저장만 하고 바로 답한다. 채점 결과는 getSubmission으로 물어본다. */
+/**
+ * 코드를 제출한다. 서버는 저장만 하고 바로 답한다. 채점 결과는 getSubmission으로 물어본다.
+ * 끝나지 않은 대결에 참여하는 동안에는 어느 문제든 409(PRACTICE_SUBMISSIONS_LOCKED)이고, 서버는 아무것도 저장하지 않는다(물어볼
+ * 제출 id도 없다). 그 대결의 id가 battleId로 온다(activeBattleIdOf). 연습 문제가 대결의 문제와 같아서, 막지 않으면 대결의 문제를
+ * 여기서 먼저 내 보고 맞힌 코드만 대결에 내어 틀린 제출의 벌점을 피할 수 있기 때문이다.
+ */
 export function createSubmission(request: CreateSubmissionRequest): Promise<CreateSubmissionResponse> {
   return apiFetch<CreateSubmissionResponse>('/api/submissions', { method: 'POST', body: request })
 }

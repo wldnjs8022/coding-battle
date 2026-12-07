@@ -372,6 +372,17 @@ a.back-link:hover {
   flex-basis: 100%;
 }
 
+/* 대결에 참여 중이라 제출이 막혔을 때(PRACTICE_SUBMISSIONS_LOCKED) 에러 문장 아래 자기 줄의 "참여 중인 대결로 가기".
+   상자가 flex 줄이라 링크를 그냥 두면 문장 옆에 붙는다. 감싼 문단이 한 줄을 다 써서 아래로 내리고, 링크는 글자 폭 그대로라
+   누르는 자리가 줄 전체로 늘지 않는다. 굵기는 대결 로비와 힌트 칸의 같은 링크와 같다. 색은 base.css의 링크 색 그대로다. */
+.result-panel .result-battle-link {
+  flex-basis: 100%;
+}
+
+.result-panel .result-battle-link a {
+  font-weight: 600;
+}
+
 /* 컴파일 에러 같은 긴 설명은 결과 상자 아래에서 안으로만 스크롤한다. 편집기가 너무 작아지지 않게 높이를 묶는다. */
 .result-panel .result-message {
   max-height: min(12rem, 30vh);

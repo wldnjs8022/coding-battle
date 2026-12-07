@@ -71,12 +71,16 @@ export function forfeitBattle(id: number): Promise<BattleView> {
 }
 
 /**
- * 끝나지 않은 대결에 참여 중이라서 거절된 에러면 그 대결의 id를 돌려준다. 아니면 null. 두 에러 모두 id를 battleId로 함께 보낸다.
+ * 끝나지 않은 대결에 참여 중이라서 거절된 에러면 그 대결의 id를 돌려준다. 아니면 null. 세 에러 모두 id를 battleId로 함께 보낸다.
  * - ALREADY_IN_BATTLE: 한 사람은 끝나지 않은 대결에 하나만 들어갈 수 있어서, 방을 만들거나 들어갈 때 날 수 있다.
  * - PRACTICE_HINTS_LOCKED: 대결에 참여하는 동안에는 연습 화면의 글 힌트를 열 수 없다(getPracticeHint).
+ * - PRACTICE_SUBMISSIONS_LOCKED: 대결에 참여하는 동안에는 연습 화면에서 제출할 수 없다(createSubmission).
  */
 export function activeBattleIdOf(error: ApiError): number | null {
   const battleId = error.extensions.battleId
-  const inBattle = error.code === 'ALREADY_IN_BATTLE' || error.code === 'PRACTICE_HINTS_LOCKED'
+  const inBattle =
+    error.code === 'ALREADY_IN_BATTLE' ||
+    error.code === 'PRACTICE_HINTS_LOCKED' ||
+    error.code === 'PRACTICE_SUBMISSIONS_LOCKED'
   return inBattle && typeof battleId === 'number' ? battleId : null
 }
